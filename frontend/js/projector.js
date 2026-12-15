@@ -492,6 +492,9 @@ function updateDisplay(data) {
         // at a time below, as each is put on screen.
         currentVerses = isBible ? [] : slideVerses;
         relayout(false);
+    } else if (isBible) {
+        // Another verse of the same chapter: the reference moves with it.
+        setTitleBar('', title, '');
     }
 
     currentLabel = label || '';

@@ -634,6 +634,25 @@ test('the projector keeps the paragraphs it has until a move nears their edge', 
     assert.deepEqual(top(), { paragraph: 1, offset: LINES[5] });
 });
 
+// A message has no numbered verses for the digit keys to go to. They used to
+// go to that verse of the song open behind it, taking the message off screen.
+test('a digit key leaves a message on screen as it is', async () => {
+    await openMessages();
+    await app.click('#libraryTabBtn');
+    await app.openSong(songs[0].id);
+    await app.click('#messagesTabBtn');
+    await app.click('.message-year-cell[data-year="1958"]');
+    await openRow('58-0105M');
+    await app.press('Enter');
+    assert.equal(app.onScreen().mode, 'message');
+    const sent = app.projected().length;
+    await app.press('2');
+    await app.press('0');
+    assert.equal(app.projected().length, sent, 'nothing was sent to the projector');
+    assert.equal(app.onScreen().mode, 'message');
+    assert.equal(app.state('navPosition'), 0, 'the song has not moved');
+});
+
 test('a search result projects from the line with the matched words', async () => {
     await openLong();
     await app.type('#messageSearchInput', '');

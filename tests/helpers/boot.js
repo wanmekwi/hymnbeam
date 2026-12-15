@@ -16,8 +16,10 @@ const FRONTEND = path.join(__dirname, '..', '..', 'frontend');
 // they run synchronously during parsing and share one global scope, exactly as
 // the <script src> tags do in the webview, and nothing else (styles, fonts,
 // the preview iframes) is loaded.
-function pageHtml(page = 'index.html') {
+function pageHtml(page = 'index.html', { scripts = true } = {}) {
     let html = fs.readFileSync(path.join(FRONTEND, page), 'utf8');
+    // The remote-control page is one file, with its script in it already.
+    if (!scripts) return html;
     let inlined = 0;
     html = html.replace(/<script src="(js\/[\w.-]+)"><\/script>/g, (_, src) => {
         inlined++;
@@ -333,14 +335,15 @@ function makeTauri({ version = '0.5.1', updater = null, commands = {} } = {}, db
 }
 
 // jsdom plus the handful of browser features it lacks that the pages touch.
-function openPage(page, backend, bridge, { tauri = true } = {}) {
+function openPage(page, backend, bridge, { tauri = true, scripts = true, url = 'http://hymnbeam.test/', prepare = null } = {}) {
     const pageErrors = [];
-    const dom = new JSDOM(pageHtml(page), {
-        url: 'http://hymnbeam.test/',
+    const dom = new JSDOM(pageHtml(page, { scripts }), {
+        url,
         runScripts: 'dangerously',
         pretendToBeVisual: true,
         beforeParse(window) {
             window.fetch = backend.fetch;
+            if (prepare) prepare(window);
             if (tauri) window.__TAURI__ = bridge.tauri;
             window.Element.prototype.scrollIntoView = () => {};
             window.URL.createObjectURL = () => 'blob:hymnbeam-test';
@@ -581,4 +584,90 @@ async function bootProjector(options = {}) {
     };
 }
 
-module.exports = { bootApp, bootProjector };
+/**
+ * Start the remote-control page (frontend/remote.html), as a tablet would have
+ * it, against a stand-in for the server the app runs for it (src-tauri/src/
+ * remote.rs): the PIN exchange, the state that waits for a change, the
+ * actions, and the read-only library routes (from the same fake backend the
+ * operator window's tests use).
+ *
+ * @param {object}  [options]            as bootApp's, for the library, plus:
+ * @param {string}  [options.pin]        the PIN "shown on the computer"
+ * @param {boolean} [options.paired]     false = the device has no token yet
+ * @param {string}  [options.hash]       the address's fragment, as a scanned QR code gives it ('#pin=123456')
+ * @param {object}  [options.state]      what is on screen, as the operator window describes it
+ */
+async function bootRemote(options = {}) {
+    const library = makeBackend(options);
+    const server = {
+        pin: options.pin ?? '123456',
+        tokens: new Set(options.paired === false ? [] : ['a-token']),
+        state: options.state ?? null,
+        v: 1,
+        waiting: [],
+        actions: [],     // what the page asked the operator window to do
+        pairings: [],    // the PINs it tried
+        requests: [],    // 'METHOD /path?query'
+    };
+    const json = (body, status = 200) => new Response(JSON.stringify(body), {
+        status, headers: { 'content-type': 'application/json' },
+    });
+    async function fetch(input, init = {}) {
+        const target = new URL(String(input), 'http://hymnbeam.test/');
+        const method = (init.method || 'GET').toUpperCase();
+        server.requests.push(`${method} ${target.pathname}${target.search}`);
+        if (!target.pathname.startsWith('/api/')) return json({ error: 'not found' }, 404);
+        const route = target.pathname.slice(4);
+        if (route === '/pair') {
+            const pin = JSON.parse(init.body).pin;
+            server.pairings.push(pin);
+            if (pin !== server.pin) return json({ error: 'wrong-pin' }, 401);
+            const token = `token-${server.tokens.size + 1}`;
+            server.tokens.add(token);
+            return json({ token });
+        }
+        const token = String(init.headers?.Authorization || '').replace(/^Bearer /, '');
+        if (!server.tokens.has(token)) return json({ error: 'not-paired' }, 401);
+        if (route === '/state') {
+            // As the real one: with the version the page already has, wait for a change.
+            if (target.searchParams.get('v') === String(server.v)) {
+                await new Promise((resolve, reject) => {
+                    server.waiting.push(resolve);
+                    init.signal?.addEventListener('abort', () => reject(new Error('aborted')));
+                });
+            }
+            return json({ v: server.v, state: server.state });
+        }
+        if (route === '/action') {
+            server.actions.push(JSON.parse(init.body));
+            return json({ ok: true }, 202);
+        }
+        if (method !== 'GET') return json({ error: 'read only' }, 405);
+        return library.fetch(`http://hymnbeam.test${route}${target.search}`, {});
+    }
+    const page = openPage('remote.html', { fetch }, makeTauri({}, library.db), {
+        tauri: false, scripts: false, url: `http://hymnbeam.test/${options.hash || ''}`,
+        prepare(window) {
+            if (options.paired !== false) window.localStorage.setItem('hymnbeam.remote.token', 'a-token');
+        },
+    });
+    await page.settle(10);
+    return {
+        ...page,
+        server,
+        actions: server.actions,
+        /** The operator window says the screen has changed. */
+        async setState(state) {
+            server.state = state;
+            server.v++;
+            for (const resolve of server.waiting.splice(0)) resolve();
+            await page.settle(10);
+        },
+        /** The rows of the list on the right, as their text. */
+        rows: () => page.$$('#list .row').map(r => r.textContent.replace(/\s+/g, ' ').trim()),
+        shown: (id) => !page.document.getElementById(id).hidden,
+        text: (id) => page.document.getElementById(id).textContent.replace(/\s+/g, ' ').trim(),
+    };
+}
+
+module.exports = { bootApp, bootProjector, bootRemote };

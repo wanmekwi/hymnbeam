@@ -16,11 +16,11 @@
             </button>
             <div class="header-controls">
                 <div class="export-wrapper">
-                    <button class="btn btn-secondary" id="exportBtn">
+                    <button class="btn btn-secondary" id="exportBtn" title="Export the song library">
                         <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5">
-                            <path d="M10 13V3m0 10l-3-3m3 3l3-3M3 14v2a2 2 0 002 2h10a2 2 0 002-2v-2"/>
+                            <path d="M10 13V3m0 0L7 6m3-3l3 3M3 14v2a2 2 0 002 2h10a2 2 0 002-2v-2"/>
                         </svg>
-                        Export
+                        <span class="btn-label">Export</span>
                     </button>
                     <div class="export-menu" id="exportMenu">
                         <button type="button" class="export-option" data-format="json">
@@ -37,12 +37,21 @@
                         </button>
                     </div>
                 </div>
-                <button class="btn btn-secondary" id="importBtn">
+                <button class="btn btn-secondary" id="importBtn" title="Import songs">
                     <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5">
                         <path d="M10 3v10m0 0l-3-3m3 3l3-3M3 14v2a2 2 0 002 2h10a2 2 0 002-2v-2"/>
                     </svg>
-                    Import
+                    <span class="btn-label">Import</span>
                 </button>
+                <button class="btn btn-secondary btn-icon-only" id="settingsBtn" title="Display settings (⌘,)" aria-label="Display settings">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h0a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h0a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v0a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+                        <circle cx="12" cy="12" r="3"/>
+                    </svg>
+                </button>
+                <!-- What the screen shows: in the header so they are at hand in every
+                     view (song, Bible, message), and away from Edit and Delete. -->
+                <div class="header-divider" aria-hidden="true"></div>
                 <div class="alert-wrapper">
                     <button class="btn btn-secondary btn-icon-only" id="alertBtn" title="Projector alert (A)" aria-label="Projector alert">
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -68,11 +77,20 @@
                         </div>
                     </div>
                 </div>
-                <button class="btn btn-secondary btn-icon-only" id="settingsBtn" title="Display settings (⌘,)" aria-label="Display settings">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                        <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h0a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h0a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v0a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
-                        <circle cx="12" cy="12" r="3"/>
+                <button type="button" class="btn btn-secondary btn-screen" id="logoBtn" title="Show logo / holding slide (L)" aria-pressed="false">
+                    <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5">
+                        <rect x="3" y="4" width="14" height="12" rx="2"/>
+                        <circle cx="7.5" cy="8.5" r="1.5"/>
+                        <path d="M4 15l4-4 3 3 2-2 3 3"/>
                     </svg>
+                    <span class="btn-label">Logo</span>
+                </button>
+                <button type="button" class="btn btn-secondary btn-screen" id="blankBtn" title="Blank screen (Space)" aria-pressed="false">
+                    <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5">
+                        <rect x="2" y="4" width="16" height="10" rx="1"/>
+                        <path d="M4 16L16 2"/>
+                    </svg>
+                    <span class="btn-label">Blank</span>
                 </button>
                 <button class="btn btn-primary" id="projectorBtn" title="Open / close projector (P)">
                     <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5">
@@ -116,7 +134,7 @@
                                 <option value="author">Author</option>
                                 <option value="recent">Recent</option>
                             </select>
-                            <button type="button" class="btn btn-small" id="newSongBtn" title="New Song">
+                            <button type="button" class="btn btn-small btn-secondary" id="newSongBtn" title="New song" aria-label="New song">
                                 <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2">
                                     <path d="M8 3v10M3 8h10"/>
                                 </svg>
@@ -141,7 +159,7 @@
                     <div id="collectionsListView">
                         <div class="song-list-header">
                             <span class="song-count" id="collectionCount">0 collections</span>
-                            <button type="button" class="btn btn-small" id="newCollectionBtn" title="New Collection">
+                            <button type="button" class="btn btn-small btn-secondary" id="newCollectionBtn" title="New collection" aria-label="New collection">
                                 <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2">
                                     <path d="M8 3v10M3 8h10"/>
                                 </svg>
@@ -223,6 +241,10 @@
                 <!-- Bible panel -->
                 <div class="sidebar-panel hidden" id="biblePanel">
                     <div class="bible-search-bar">
+                        <svg class="search-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+                            <circle cx="8" cy="8" r="5"/>
+                            <path d="M12 12l5 5"/>
+                        </svg>
                         <input type="search" id="bibleSearchInput"
                                placeholder="Search scripture…" autocomplete="off"/>
                     </div>
@@ -243,6 +265,10 @@
                 <!-- Message library panel -->
                 <div class="sidebar-panel hidden" id="messagesPanel">
                     <div class="bible-search-bar">
+                        <svg class="search-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+                            <circle cx="8" cy="8" r="5"/>
+                            <path d="M12 12l5 5"/>
+                        </svg>
                         <input type="search" id="messageSearchInput"
                                placeholder="Phrase, title, date or code…" autocomplete="off"
                                aria-label="Find a message"/>
@@ -327,19 +353,6 @@
                                     <path d="M4 6h12M8 6V4h4v2M6 6v10a2 2 0 002 2h4a2 2 0 002-2V6"/>
                                 </svg>
                             </button>
-                            <div class="action-divider"></div>
-                            <button type="button" class="btn btn-icon" id="logoBtn" title="Show logo / holding slide (L)">
-                                <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5">
-                                    <rect x="3" y="4" width="14" height="12" rx="2"/>
-                                    <circle cx="7.5" cy="8.5" r="1.5"/>
-                                    <path d="M4 15l4-4 3 3 2-2 3 3"/>
-                                </svg>
-                            </button>
-                            <button type="button" class="btn btn-icon" id="blankBtn" title="Blank screen (Space)">
-                                <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5">
-                                    <rect x="3" y="3" width="14" height="14" rx="2"/>
-                                </svg>
-                            </button>
                         </div>
                     </div>
 
@@ -374,11 +387,13 @@
                         </div>
                         <div class="preview-area">
                             <button type="button" class="preview-layout-toggle" id="biblePreviewToggle" aria-label="Toggle preview"></button>
-                            <div class="preview-container" id="biblePreviewContainer">
-                                <div class="preview-label">Preview</div>
-                                <div class="preview-window">
-                                    <iframe class="preview-frame" id="biblePreviewFrame"
-                                            src="projector.html" title="Projector preview"></iframe>
+                            <div class="preview-container preview-container-single" id="biblePreviewContainer">
+                                <div class="preview-pane">
+                                    <div class="preview-label">Preview</div>
+                                    <div class="preview-window">
+                                        <iframe class="preview-frame" id="biblePreviewFrame"
+                                                src="projector.html" title="Projector preview"></iframe>
+                                    </div>
                                 </div>
                             </div>
                         </div>
@@ -421,15 +436,17 @@
                         </div>
                         <div class="preview-area">
                             <button type="button" class="preview-layout-toggle" id="messagePreviewToggle" aria-label="Toggle preview"></button>
-                            <div class="preview-container" id="messagePreviewContainer">
-                                <div class="preview-label">Preview</div>
-                                <div class="preview-window">
-                                    <iframe class="preview-frame" id="messagePreviewFrame"
-                                            src="projector.html" title="Projector preview"></iframe>
-                                    <!-- Takes the mouse wheel, which would otherwise go to the
-                                         preview's own page, to scroll the message on screen. -->
-                                    <div class="preview-scroll-surface" id="messagePreviewSurface"
-                                         title="Scroll to roll the text on screen"></div>
+                            <div class="preview-container preview-container-single" id="messagePreviewContainer">
+                                <div class="preview-pane">
+                                    <div class="preview-label">Preview</div>
+                                    <div class="preview-window">
+                                        <iframe class="preview-frame" id="messagePreviewFrame"
+                                                src="projector.html" title="Projector preview"></iframe>
+                                        <!-- Takes the mouse wheel, which would otherwise go to the
+                                             preview's own page, to scroll the message on screen. -->
+                                        <div class="preview-scroll-surface" id="messagePreviewSurface"
+                                             title="Scroll to roll the text on screen"></div>
+                                    </div>
                                 </div>
                             </div>
                         </div>
@@ -670,6 +687,7 @@ Second verse lyrics..."></textarea>
                     <button type="button" class="settings-tab" data-tab="layout">Layout</button>
                     <button type="button" class="settings-tab" data-tab="transition">Transitions</button>
                     <button type="button" class="settings-tab" data-tab="library">Library</button>
+                    <button type="button" class="settings-tab" data-tab="remote">Remote</button>
                 </div>
 
                 <div class="settings-content">
@@ -895,6 +913,33 @@ Second verse lyrics..."></textarea>
                             </div>
                         </div>
                     </div>
+
+                    <div class="settings-panel" data-panel="remote">
+                        <div class="form-group toggle-group">
+                            <label for="setRemoteEnabled">Remote control from a tablet or phone</label>
+                            <input type="checkbox" id="setRemoteEnabled" class="toggle">
+                        </div>
+                        <span class="form-hint" id="remoteHint"></span>
+                        <div class="remote-details" id="remoteDetails" hidden>
+                            <div class="remote-qr" id="remoteQr" aria-label="QR code for the remote control's address"></div>
+                            <dl class="remote-facts">
+                                <dt>Address</dt>
+                                <dd id="remoteUrl"></dd>
+                                <dt>PIN</dt>
+                                <dd class="remote-pin" id="remotePin"></dd>
+                                <dt>Devices</dt>
+                                <dd id="remoteDevices"></dd>
+                            </dl>
+                        </div>
+                        <span class="form-hint">
+                            For the worship leader or preacher: next and previous, blank and logo, the order of
+                            service, and finding a song, a passage or a sermon to put on screen. The tablet must
+                            be on the same network as this computer, and the first time you turn this on the
+                            computer may ask whether to allow incoming connections: allow it. A paired device
+                            can show things on screen but cannot change the library or the settings. Turning
+                            this off, or quitting HymnBeam, forgets every paired device.
+                        </span>
+                    </div>
                 </div>
 
                 <div class="settings-preview-wrap">
@@ -934,6 +979,7 @@ Second verse lyrics..."></textarea>
     <script src="js/bible.js"></script>
     <script src="js/messages-find.js"></script>
     <script src="js/messages.js"></script>
+    <script src="js/remote.js"></script>
     <script src="js/app.js"></script>
 </body>
 </html>
