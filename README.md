@@ -133,6 +133,7 @@ without leaving the app. On Windows, `⌘` below is `Ctrl`.
 | `0` | Jump to verse 10 |
 | `PgDn` / `PgUp` | Next / previous item in the open collection |
 | `.` / `,` | Same, without reaching for the page keys |
+| Drag an item | In the open collection: move it to another place in the order. `Escape` puts it back |
 | `Space` | Blank / unblank screen |
 | `L` | Show / hide logo slide |
 | Drag across words | In the reader, on the message on screen: highlight those words on the projector. Click a highlight to take it off |

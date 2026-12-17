@@ -485,6 +485,7 @@ function initEventListeners() {
         if (item) openCollectionDetail(parseInt(item.dataset.id));
     });
 
+    initCollectionOrder();
     document.getElementById('collectionSongItems').addEventListener('click', (e) => {
         const upBtn = e.target.closest('.collection-song-btn.up');
         if (upBtn) { e.stopPropagation(); moveCollectionSong(parseInt(upBtn.dataset.entryId), -1); return; }

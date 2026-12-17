@@ -1801,10 +1801,13 @@ body {
 
 /* ── Collection Song Rows ── */
 .collection-song-item {
+    position: relative;
     display: flex;
     align-items: center;
     gap: 6px;
-    padding: 8px 10px 8px 14px;
+    padding: 8px 10px 8px 2px;
+    -webkit-user-select: none;
+    user-select: none;
     border-radius: var(--radius-md);
     cursor: pointer;
     transition: background var(--transition-fast);
@@ -1820,6 +1823,59 @@ body {
     background: var(--accent-glow);
     border-color: var(--border-focus);
 }
+
+/* What a row is dragged by: any of it with a mouse, this alone with a finger. */
+.collection-song-grip {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    align-self: stretch;
+    flex-shrink: 0;
+    width: 16px;
+    margin: -8px -6px -8px 0;
+    color: var(--text-muted);
+    opacity: 0.5;
+    cursor: grab;
+    touch-action: none;
+}
+
+.collection-song-grip svg {
+    width: 8px;
+    height: 14px;
+}
+
+.collection-song-item:hover .collection-song-grip {
+    opacity: 1;
+}
+
+#collectionSongItems.reordering,
+#collectionSongItems.reordering * {
+    cursor: grabbing;
+}
+
+#collectionSongItems.reordering .collection-song-item:not(.active-song) {
+    background: transparent;
+}
+
+.collection-song-item.dragging {
+    opacity: 0.4;
+}
+
+/* Where it will go: a line in the gap above a row, or below the last. */
+.collection-song-item.drop-before::before,
+.collection-song-item.drop-after::after {
+    content: '';
+    position: absolute;
+    left: 4px;
+    right: 4px;
+    height: 3px;
+    border-radius: 2px;
+    background: var(--accent);
+    pointer-events: none;
+}
+
+.collection-song-item.drop-before::before { top: -4px; }
+.collection-song-item.drop-after::after { bottom: -4px; }
 
 .collection-song-pos {
     font-size: 11px;

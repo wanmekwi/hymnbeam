@@ -55,6 +55,7 @@ const SHORTCUT_GROUPS = [
             { keys: ['0'], action: 'Jump to verse 10' },
             { keys: ['PgDn', '/', 'PgUp'], action: 'Next / previous item in the open collection' },
             { keys: ['.', '/', ','], action: 'Same, without reaching for the page keys' },
+            { keys: ['Drag'], action: 'An item of the open collection: move it to another place in the order. Esc puts it back' },
             { keys: ['Space'], action: 'Blank / unblank screen' },
             { keys: ['L'], action: 'Show / hide logo slide' },
             { keys: ['Esc'], action: 'Close dialog, clear alert, or clear display' },
