@@ -914,8 +914,8 @@ async function drawService(fresh) {
     const live = !v.browse;
     const entries = shown.entries;
     list((live ? `<div class="grid" style="grid-template-columns:1fr 1fr">
-            <button class="cell" type="button" data-item="-1" ${shown.pos <= 0 ? 'disabled' : ''}>Previous item</button>
-            <button class="cell" type="button" data-item="1" ${shown.pos >= entries.length - 1 ? 'disabled' : ''}>Next item</button>
+            <button class="cell" type="button" data-item="-1" ${shown.hasPrev ? '' : 'disabled'}>Previous item</button>
+            <button class="cell" type="button" data-item="1" ${shown.hasNext ? '' : 'disabled'}>Next item</button>
         </div>` : '')
         + (entries.length ? entries.map((entry, pos) => row({
             lead: pos + 1, title: entry.title, sub: entry.sub || ENTRY_KIND[entry.type] || '',

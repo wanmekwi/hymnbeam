@@ -78,6 +78,32 @@ test('turning it on in Settings shows the address, the PIN and the code, and rem
     assert.equal(app.sent('PUT /settings').at(-1).remote.enabled, false);
 });
 
+test('a network no tablet can reach this computer on is said so, and the code appears on another', async () => {
+    let now = { ...RUNNING, url: null, unreachable: true, qr_svg: null };
+    app = await bootApp({ songs, commands: { ...commands, remote_start: () => { serverOn = true; return now; }, remote_status: () => now } });
+    await app.click('#settingsBtn');
+    await app.click('.settings-tab[data-tab="remote"]');
+    await app.check('#setRemoteEnabled', true);
+    await app.settle(20);
+    assert.match(app.$('#remoteHint').textContent, /^On, but no tablet or phone can reach this computer/);
+    assert.equal(app.$('#remoteUrl').textContent, 'None a tablet can reach');
+    assert.equal(app.$('#remoteQr').innerHTML, '');
+
+    now = { ...now, unreachable: false };
+    await app.until(() => /not on a network/.test(app.$('#remoteHint').textContent), 'the Wi-Fi to be left', 4000);
+    now = RUNNING;
+    await app.until(() => app.$('#remoteUrl').textContent === RUNNING.url, 'the new address, without a tap', 4000);
+    assert.ok(app.$('#remoteQr [data-test="qr"]'));
+    assert.match(app.$('#remoteHint').textContent, /^On\. Scan the code/);
+    assert.equal(called('remote_start').length, 1, 'without being turned off and on, which would forget every device');
+});
+
+test('the address is not looked at again with the tab out of sight', async () => {
+    await bootWithRemote();
+    await app.sleep(2300);
+    assert.equal(called('remote_status').length, 0);
+});
+
 test('left on, it is on again at the next start, and Reset to defaults leaves it on', async () => {
     await bootWithRemote();
     assert.equal(called('remote_start').length, 1);
@@ -221,6 +247,18 @@ test('an item of the order of service is projected, opening its collection on th
     await ask({ action: 'item', dir: -1 });
     await ask({ action: 'item', dir: -1 });
     assert.equal(app.onScreen().title, 'Holy, Holy, Holy');
+});
+
+test('the tablet goes on from where an item was removed on the computer', async () => {
+    await bootWithRemote({ collections: [sundayService] });
+    await ask({ action: 'entry', collection: sundayService.id, pos: 2 });
+    await app.click('#collectionSongItems [data-entry-id="103"] .remove');
+    await app.settle(30);
+    await app.until(() => told().collection.entries.length === 3, 'the tablet to be told');
+    assert.deepEqual([told().collection.pos, told().collection.hasPrev, told().collection.hasNext], [-1, true, true]);
+    await ask({ action: 'item', dir: 1 });
+    assert.equal(app.onScreen().title, 'Amazing Grace');
+    assert.deepEqual([told().collection.pos, told().collection.hasPrev, told().collection.hasNext], [2, true, false]);
 });
 
 test('a paragraph of a message is projected, and Next rolls it', async () => {

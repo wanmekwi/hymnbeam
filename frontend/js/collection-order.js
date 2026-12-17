@@ -1,5 +1,6 @@
 // Changing the order of the open collection: dragging an item to its new
-// place, the up and down buttons, and saving the order.
+// place, the up and down buttons, and saving the order. And keeping the
+// service's place in it while its items are moved and removed.
 //
 // The drag is made of pointer events rather than the browser's own drag and
 // drop, which looks and behaves differently in the two webviews and has no
@@ -175,18 +176,40 @@ async function moveCollectionEntry(entryId, to) {
     const songs = [...open.songs];
     songs.splice(to, 0, ...songs.splice(from, 1));
     open.songs = songs;
+    if (state.collectionGap !== null) {
+        if (from < state.collectionGap) state.collectionGap--;
+        if (to < state.collectionGap) state.collectionGap++;
+    }
     keepCollectionPosition(currentId);
     renderCollectionDetail({ reveal: entryId });
 
     const saved = await saveCollectionOrder(open.id, songs.map(s => s.id));
     if (saved) return;
     updateStatus('Could not move the item');
-    // Show the order as it is stored, unless another collection is open by now.
-    if (!sameCollectionId(state.openCollection?.id, open.id)) return;
-    const stillCurrentId = state.openCollection.songs[state.collectionPosition]?.id;
-    await openCollectionDetail(open.id, { showView: false });
-    keepCollectionPosition(stillCurrentId);
+    await reloadOpenCollection(open.id);    // the order as it is stored
+}
+
+
+// Show a collection as it is stored, if it is still the one open, with the
+// service's place staying with the item it is on. If that item has been taken
+// out, the service goes on from the gap it left, not from the first item.
+async function reloadOpenCollection(collectionId) {
+    if (!sameCollectionId(state.openCollection?.id, collectionId)) return;
+    const was = state.collectionPosition;
+    const currentId = state.openCollection.songs[was]?.id;
+    await openCollectionDetail(collectionId, { showView: false });
+    if (currentId == null || !sameCollectionId(state.openCollection?.id, collectionId)) return;
+    keepCollectionPosition(currentId);
+    if (state.collectionPosition === -1) state.collectionGap = was;
     renderCollectionDetail();
+}
+
+
+// The item Next (1) or Previous (-1) goes to, or -1 if there is none.
+function collectionStepTarget(direction) {
+    const { openCollection, collectionPosition: pos, collectionGap: gap } = state;
+    const to = pos === -1 && gap !== null ? (direction > 0 ? gap : gap - 1) : pos + direction;
+    return to >= 0 && to < (openCollection?.songs.length ?? 0) ? to : -1;
 }
 
 

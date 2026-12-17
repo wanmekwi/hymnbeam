@@ -40,7 +40,7 @@ const LONG_SONG = { id: 1, title: 'A Song With A Fairly Long Title', song_number
 const base = {
     projectorOpen: true, blank: false, logo: false, notice: null, messages: { label: 'Sermons' },
     song: { id: 1, title: LONG_SONG.title, number: 1204, key: 'G', author: 'Someone', verses, order: [0, 1, 2, 1, 3, 1, 4, 1], pos: 2, onScreen: true },
-    collection: { id: 7, name: sundayService.name, pos: 0, entries: sundayService.songs.map(s => ({ id: s.id, type: s.item_type, title: s.title, sub: '' })) },
+    collection: { id: 7, name: sundayService.name, pos: 0, hasPrev: false, hasNext: true, entries: sundayService.songs.map(s => ({ id: s.id, type: s.item_type, title: s.title, sub: '' })) },
 };
 const SONG = {
     ...base,

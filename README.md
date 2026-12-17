@@ -98,7 +98,7 @@ A green dot on the Settings button shows that the remote is on. It stays on acro
 
 **What it needs, and what it allows**
 
-- The tablet and the computer must be on the **same network**, and that network must let its devices talk to each other. Many guest Wi-Fi networks do not; use the church's own network or the computer's hotspot.
+- The tablet and the computer must be on the **same network**, and that network must let its devices talk to each other. Many guest Wi-Fi networks do not; use the church's own network or the computer's hotspot. Some phone hotspots give the computer no address a tablet can reach (they are IPv6 only): Settings → Remote says so in place of the code, and shows the code once the computer is on another network.
 - While it is on, HymnBeam listens on port 8790 (the next few are tried if that one is taken). While it is off, which is how it starts, nothing on the network can reach HymnBeam.
 - A device must be paired with the PIN before it can read or do anything. Five wrong PINs lock pairing for a minute. Turning the remote off, or quitting HymnBeam, forgets every paired device and makes a new PIN.
 - A paired device can read the library and put things on screen. It **cannot** add, edit or delete songs or collections, change settings, or reach backups, import or export: those routes are not served over the network at all.

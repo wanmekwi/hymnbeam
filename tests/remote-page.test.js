@@ -216,7 +216,7 @@ test('a word finds verses that hold it', async () => {
 
 test('the order of service follows the computer, and an item is chosen then projected', async () => {
     const collection = {
-        id: 7, name: 'Sunday Morning', pos: 1,
+        id: 7, name: 'Sunday Morning', pos: 1, hasPrev: true, hasNext: true,
         entries: [
             { id: 101, type: 'song', title: 'Holy, Holy, Holy', sub: 'Reginald Heber' },
             { id: 102, type: 'bible', title: 'John 3:16', sub: 'Scripture' },
@@ -238,8 +238,10 @@ test('the order of service follows the computer, and an item is chosen then proj
     await page.settle(20);
     assert.deepEqual(page.actions.at(-1), { action: 'entry', collection: 7, pos: 2 });
 
-    await page.setState(songOnScreen({ collection: { ...collection, pos: 2 } }));
+    await page.setState(songOnScreen({ collection: { ...collection, pos: 2, hasNext: false } }));
     assert.equal(page.$('#list .row.now').textContent.includes('Amazing Grace'), true);
+    assert.equal(page.$('#list [data-item="1"]').disabled, true);
+    assert.equal(page.$('#list [data-item="-1"]').disabled, false);
 });
 
 test('with no collection open, one is chosen from the list of them', async () => {

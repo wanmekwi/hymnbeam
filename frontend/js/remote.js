@@ -18,13 +18,16 @@
 // loads them in dependency order (see the <script> tags there).
 
 const REMOTE_PUBLISH_MS = 250;      // how often a change made here is looked for
+const REMOTE_PANEL_MS = 2000;       // how often Settings looks again at the address and devices
 const REMOTE_NOTICE_MS = 6000;      // how long the device shows a "could not" line
 
 const remoteState = {
-    status: null,       // what the back end last said: {running, url, pin, qr_svg, devices}
+    status: null,       // what the back end last said: {running, url, unreachable, pin, qr_svg, devices}
     busy: false,        // turning on or off
     error: null,        // why it could not be turned on
     timer: null,
+    panelTimer: null,
+    qr: '',             // the code drawn in Settings
     lastSent: null,     // the snapshot last published, as JSON
     notice: null,       // {text, at}: something a device asked for could not be done
 };
@@ -89,6 +92,8 @@ function remoteCollection() {
         id: open.id,
         name: open.name,
         pos: state.collectionPosition,
+        hasPrev: collectionStepTarget(-1) !== -1,
+        hasNext: collectionStepTarget(1) !== -1,
         entries: open.songs.map(entry => {
             const type = entry.item_type || 'song';
             const quote = type === 'message' ? collectionMessageQuote(entry) : null;
@@ -295,7 +300,16 @@ function remoteWatch(on) {
     clearInterval(remoteState.timer);
     remoteState.timer = on ? setInterval(publishRemoteState, REMOTE_PUBLISH_MS) : null;
     remoteState.lastSent = null;
+    // The address changes with the Wi-Fi, so while the tab is looked at the
+    // code is kept to the network the computer is on now.
+    clearInterval(remoteState.panelTimer);
+    remoteState.panelTimer = on ? setInterval(() => { if (remotePanelShown()) refreshRemotePanel(); }, REMOTE_PANEL_MS) : null;
     if (on) publishRemoteState();
+}
+
+function remotePanelShown() {
+    return elements.settingsModal.classList.contains('active')
+        && document.querySelector('.settings-panel[data-panel="remote"]').classList.contains('active');
 }
 
 async function setRemoteEnabled(on, { save = true } = {}) {
@@ -351,13 +365,17 @@ function renderRemotePanel() {
     } else if (!on) {
         hint.textContent = 'Off. Nothing on the network can reach HymnBeam.';
     } else if (!status.url) {
-        hint.textContent = 'On, but this computer is not on a network. Join the Wi-Fi the tablet is on, then turn this off and on again.';
+        hint.textContent = status.unreachable
+            ? 'On, but no tablet or phone can reach this computer on the network it is on, as with some phone hotspots. Join another Wi-Fi, with the tablet on it too, and the code will appear here.'
+            : 'On, but this computer is not on a network. Join the Wi-Fi the tablet is on, and the code will appear here.';
     } else {
         hint.textContent = 'On. Scan the code with the tablet’s camera, or open the address in its browser and type the PIN.';
     }
     if (!on) return;
-    document.getElementById('remoteQr').innerHTML = status.qr_svg || '';
-    document.getElementById('remoteUrl').textContent = status.url || 'No network';
+    // Drawn again only when it is another code, not at every look.
+    const qr = status.qr_svg || '';
+    if (remoteState.qr !== qr) document.getElementById('remoteQr').innerHTML = remoteState.qr = qr;
+    document.getElementById('remoteUrl').textContent = status.url || (status.unreachable ? 'None a tablet can reach' : 'No network');
     document.getElementById('remotePin').textContent = status.pin
         ? `${status.pin.slice(0, 3)} ${status.pin.slice(3)}` : '';
     const devices = status.devices || 0;

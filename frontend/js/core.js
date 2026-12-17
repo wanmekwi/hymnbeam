@@ -36,6 +36,7 @@ const state = {
     collections: [],        // all collection summaries
     openCollection: null,   // currently open collection (full with songs)
     collectionPosition: -1, // index of active song in open collection
+    collectionGap: null,    // where the active one was, if it has been taken out: the index Next goes to
     settings: null,         // display settings (typography + background)
     // On screen in place of the song's verse: a Bible verse or a message
     // paragraph, as {kind, payload, previewFrame}. Null while the song is live.

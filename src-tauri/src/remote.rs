@@ -24,7 +24,7 @@
 // quitting, forgets every device.
 
 use std::collections::HashSet;
-use std::net::{IpAddr, UdpSocket};
+use std::net::{IpAddr, Ipv4Addr, UdpSocket};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -92,6 +92,8 @@ pub struct Status {
     pub port: Option<u16>,
     // The address to open on the tablet, when the computer is on a network.
     pub url: Option<String>,
+    // It is on a network, but one that gives it no address a tablet can reach.
+    pub unreachable: bool,
     pub pin: Option<String>,
     // The address with the PIN in it, as a QR code (an SVG).
     pub qr_svg: Option<String>,
@@ -125,24 +127,37 @@ fn same(a: &str, b: &str) -> bool {
     a.len() == b.len() && a.bytes().zip(b.bytes()).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
 }
 
-// This computer's address on the local network. Nothing is sent: connecting a
-// UDP socket only asks the system which of its addresses it would send from.
-fn local_ip() -> Option<IpAddr> {
+// This computer's addresses on the networks it is on, likeliest first. Nothing
+// is sent: connecting a UDP socket only asks the system which of its addresses
+// it would send from.
+fn local_addresses() -> Vec<Ipv4Addr> {
     // An address that is never assigned (it goes by the default route), then
     // the private ranges, for a network with no way out to the internet.
-    for target in ["192.0.2.1:9", "192.168.255.254:9", "10.255.255.254:9", "172.31.255.254:9"] {
-        let Ok(socket) = UdpSocket::bind("0.0.0.0:0") else { continue };
-        if socket.connect(target).is_err() {
-            continue;
-        }
-        if let Ok(addr) = socket.local_addr() {
-            let ip = addr.ip();
-            if !ip.is_loopback() && !ip.is_unspecified() {
-                return Some(ip);
+    ["192.0.2.1:9", "192.168.255.254:9", "10.255.255.254:9", "172.31.255.254:9"]
+        .iter()
+        .filter_map(|target| {
+            let socket = UdpSocket::bind("0.0.0.0:0").ok()?;
+            socket.connect(target).ok()?;
+            match socket.local_addr().ok()?.ip() {
+                IpAddr::V4(ip) if !ip.is_loopback() && !ip.is_unspecified() => Some(ip),
+                _ => None,
             }
-        }
-    }
-    None
+        })
+        .collect()
+}
+
+// 192.0.0.0 to 192.0.0.7 (RFC 7335): what a computer gives itself on a network
+// that is IPv6 only, as some phone hotspots are, so that its own programs can
+// go on using IPv4. It means nothing to any other device.
+fn only_this_computers(ip: &Ipv4Addr) -> bool {
+    matches!(ip.octets(), [192, 0, 0, last] if last < 8)
+}
+
+// The address to give a tablet, if there is one, and whether there is none
+// although the computer is on a network.
+fn address_to_give(found: &[Ipv4Addr]) -> (Option<Ipv4Addr>, bool) {
+    let ip = found.iter().find(|ip| !only_this_computers(ip)).copied();
+    (ip, ip.is_none() && !found.is_empty())
 }
 
 fn qr_svg(text: &str) -> Option<String> {
@@ -179,9 +194,10 @@ impl Remote {
     pub fn status(&self) -> Status {
         let inner = self.lock();
         let Some(server) = &inner.server else {
-            return Status { running: false, port: None, url: None, pin: None, qr_svg: None, devices: 0 };
+            return Status { running: false, port: None, url: None, unreachable: false, pin: None, qr_svg: None, devices: 0 };
         };
-        let url = local_ip().map(|ip| format!("http://{}:{}/", ip, server.port));
+        let (ip, unreachable) = address_to_give(&local_addresses());
+        let url = ip.map(|ip| format!("http://{}:{}/", ip, server.port));
         // The PIN rides in the fragment, which a browser keeps to itself: the
         // page reads it, pairs, and takes it out of the address.
         let qr_svg = url.as_ref().and_then(|u| qr_svg(&format!("{}#pin={}", u, inner.pin)));
@@ -189,6 +205,7 @@ impl Remote {
             running: true,
             port: Some(server.port),
             url,
+            unreachable,
             pin: Some(inner.pin.clone()),
             qr_svg,
             devices: inner.tokens.len(),
@@ -643,6 +660,24 @@ mod tests {
         // A page with an old version is answered at once.
         let (_, stale) = rig.get(&format!("/api/state?v={}", v), Some(&token)).await;
         assert_eq!(stale["v"].as_u64().unwrap(), v + 1);
+    }
+
+    #[test]
+    fn an_address_no_tablet_can_reach_is_not_given_out() {
+        let ip = |s: &str| s.parse::<Ipv4Addr>().unwrap();
+        let wifi = ip("192.168.1.20");
+        // On a network that is IPv6 only, whichever way it is asked.
+        let ipv6_only = ip("192.0.0.2");
+        assert_eq!(address_to_give(&[ipv6_only, ipv6_only]), (None, true));
+        // With another network beside it, that one's is given.
+        assert_eq!(address_to_give(&[ipv6_only, wifi]), (Some(wifi), false));
+        assert_eq!(address_to_give(&[wifi, ipv6_only]), (Some(wifi), false));
+        // On no network at all.
+        assert_eq!(address_to_give(&[]), (None, false));
+        // Only those eight are kept back.
+        for near in ["192.0.0.8", "192.0.1.2", "192.168.0.2", "10.0.0.2", "172.20.10.2"] {
+            assert_eq!(address_to_give(&[ip(near)]), (Some(ip(near)), false), "{}", near);
+        }
     }
 
     #[tokio::test]

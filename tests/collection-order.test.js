@@ -156,6 +156,99 @@ test('the service keeps its place when items are moved around it', async () => {
     assert.equal(current(), LOGO, 'Next goes on from there');
 });
 
+const remove = async (title) => { await app.click(row(title).querySelector('.remove')); await app.settle(30); };
+
+test('the service keeps its place when an item before or after it is removed', async () => {
+    await open();
+    await app.click(row(LOGO));
+    await app.settle(30);
+    await remove(HOLY);
+    assert.equal(current(), LOGO, 'a logo slide, with no song on screen to go by');
+    assert.equal(app.$('#collectionPosition').textContent, '2 / 3');
+    await remove(GRACE);
+    assert.equal(current(), LOGO);
+    await app.press('PageUp');
+    await app.settle(30);
+    assert.equal(current(), JOHN);
+});
+
+test('with the current item removed, Next goes to the one after it and not to the first', async () => {
+    await open();
+    await app.click(row(JOHN));
+    await app.settle(30);
+    const sent = app.projected().length;
+    await remove(JOHN);
+    assert.equal(current(), null);
+    assert.equal(app.projected().length, sent, 'what is on screen stays there');
+    await app.press('PageDown');
+    await app.settle(30);
+    assert.equal(current(), LOGO);
+});
+
+test('with the current item removed, Previous goes to the one before it', async () => {
+    await open();
+    await app.click(row(LOGO));
+    await app.settle(30);
+    await remove(LOGO);
+    await app.click('#collectionPrevBtn');
+    await app.settle(30);
+    assert.equal(current(), JOHN);
+});
+
+test('the gap an item left is kept while others are moved and removed, and over a change of tab', async () => {
+    await open();
+    await app.click(row(LOGO));
+    await app.settle(30);
+    await remove(LOGO);                                    // Holy, John | Grace
+    await remove(HOLY);                                    // John | Grace
+    await app.click(row(GRACE).querySelector('.up'));      // Grace, John |
+    await app.settle(30);
+    assert.equal(app.$('#collectionNextBtn').disabled, true, 'nothing is left after it');
+    await app.click(row(GRACE).querySelector('.down'));    // John | Grace
+    await app.settle(30);
+    await app.click('#libraryTabBtn');
+    await app.click('#collectionsTabBtn');
+    await app.settle(30);
+    await app.press('PageDown');
+    await app.settle(30);
+    assert.equal(current(), GRACE, 'put where the gap is, it comes next: it must not be passed over');
+});
+
+test('removing the last item, as the current one, leaves nothing for Next', async () => {
+    await open();
+    await app.click(row(GRACE));
+    await app.settle(30);
+    await remove(GRACE);
+    assert.equal(app.$('#collectionNextBtn').disabled, true);
+    assert.equal(app.$('#collectionPrevBtn').disabled, false);
+    const sent = app.projected().length;
+    await app.press('PageDown');
+    await app.settle(30);
+    assert.equal(app.projected().length, sent);
+});
+
+test('a collection opened afresh does not start from a gap left before', async () => {
+    await open();
+    await app.click(row(JOHN));
+    await app.settle(30);
+    await remove(JOHN);
+    await app.click('#backToCollectionsBtn');
+    await app.settle(20);
+    await app.openCollection(sundayService.id);
+    await app.press('PageDown');
+    await app.settle(30);
+    assert.equal(current(), HOLY);
+});
+
+test('an item that could not be removed stays, and so does the place', async () => {
+    await open({ failing: [/^DELETE \/collections\/\d+\/songs\/\d+$/] });
+    await app.click(row(JOHN));
+    await app.settle(30);
+    await remove(JOHN);
+    assert.deepEqual(entries(), [HOLY, JOHN, LOGO, GRACE]);
+    assert.equal(current(), JOHN);
+});
+
 test('with a finger, only the grip drags', async () => {
     await open();
     const touch = { pointerType: 'touch' };
