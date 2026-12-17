@@ -40,14 +40,17 @@ function collectionPositionOfCurrentSong() {
 
 async function openCollectionDetail(collectionId, { showView = true } = {}) {
     try {
+        // A move still being saved would come back undone.
+        await collectionOrderSaves;
         const response = await fetch(collectionApiUrl(`/collections/${collectionId}`), {
             cache: 'no-store'
         });
         if (!response.ok) throw new Error('Failed');
         state.openCollection = await response.json();
+        if (showView) state.collectionGap = null;
         if (
             showView ||
-            state.collectionPosition < 0 ||
+            (state.collectionPosition < 0 && state.collectionGap === null) ||
             state.collectionPosition >= state.openCollection.songs.length
         ) {
             state.collectionPosition = collectionPositionOfCurrentSong();
@@ -76,6 +79,7 @@ function appendSongToOpenCollection(collectionId, entryId) {
         position: songs.length + 1
     });
     state.collectionPosition = songs.length - 1;
+    state.collectionGap = null;
     renderCollectionDetail();
 }
 
@@ -83,6 +87,7 @@ function appendSongToOpenCollection(collectionId, entryId) {
 function closeCollectionDetail() {
     state.openCollection = null;
     state.collectionPosition = -1;
+    state.collectionGap = null;
     document.getElementById('collectionDetailView').classList.add('hidden');
     document.getElementById('collectionsListView').classList.remove('hidden');
     fetchCollections();
@@ -180,47 +185,33 @@ async function addToCollection(collectionId) {
 
 
 async function removeFromCollection(entryId) {
-    if (!state.openCollection) return;
+    const open = state.openCollection;
+    if (!open) return;
+    const from = open.songs.findIndex(s => s.id === entryId);
     try {
-        await fetch(`${API_URL}/collections/${state.openCollection.id}/songs/${entryId}`, {
+        const response = await fetch(`${API_URL}/collections/${open.id}/songs/${entryId}`, {
             method: 'DELETE'
         });
-        await openCollectionDetail(state.openCollection.id);
+        // One taken out above the gap: the gap is a place further up.
+        if (response.ok && state.collectionGap !== null && from !== -1 && from < state.collectionGap) state.collectionGap--;
+        await reloadOpenCollection(open.id);
     } catch (e) {
         console.error('removeFromCollection:', e);
     }
 }
 
 
-async function moveCollectionSong(entryId, direction) {
-    if (!state.openCollection) return;
-    const songs = state.openCollection.songs;
-    const idx = songs.findIndex(s => s.id === entryId);
-    if (idx === -1) return;
-    const newIdx = idx + direction;
-    if (newIdx < 0 || newIdx >= songs.length) return;
-
-    const reordered = [...songs];
-    [reordered[idx], reordered[newIdx]] = [reordered[newIdx], reordered[idx]];
-    const orderedIds = reordered.map(s => s.id);
-
-    try {
-        await fetch(`${API_URL}/collections/${state.openCollection.id}/reorder`, {
-            method: 'PUT',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ order: orderedIds })
-        });
-        await openCollectionDetail(state.openCollection.id);
-    } catch (e) {
-        console.error('moveCollectionSong:', e);
-    }
+function scrollActiveCollectionSongIntoView() {
+    scrollCollectionSongIntoView('.active-song');
 }
 
 
-function scrollActiveCollectionSongIntoView() {
+function scrollCollectionSongIntoView(which) {
     requestAnimationFrame(() => {
-        const active = document.querySelector('#collectionSongItems .collection-song-item.active-song');
-        active?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+        // An item being dragged has the list where the operator wants it.
+        if (orderDrag?.started) return;
+        const row = document.querySelector(`#collectionSongItems .collection-song-item${which}`);
+        row?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
     });
 }
 
@@ -256,7 +247,8 @@ function renderCollectionList() {
 }
 
 
-function renderCollectionDetail() {
+// `reveal`: the entry to bring into sight, where that is not the current one.
+function renderCollectionDetail({ reveal = null } = {}) {
     if (!state.openCollection) return;
 
     const nameInput = document.getElementById('collectionNameInput');
@@ -293,6 +285,9 @@ function renderCollectionDetail() {
             const unavailable = quote?.unavailable ? ' entry-unavailable' : '';
             return `
                 <div class="collection-song-item ${isActive ? 'active-song' : ''} entry-${type}${unavailable}" data-entry-id="${s.id}">
+                    <span class="collection-song-grip" title="Drag to move">
+                        <svg viewBox="0 0 8 14" fill="currentColor" aria-hidden="true"><circle cx="2" cy="2" r="1.2"/><circle cx="6" cy="2" r="1.2"/><circle cx="2" cy="7" r="1.2"/><circle cx="6" cy="7" r="1.2"/><circle cx="2" cy="12" r="1.2"/><circle cx="6" cy="12" r="1.2"/></svg>
+                    </span>
                     <span class="collection-song-pos">${idx + 1}</span>
                     <span class="collection-entry-icon" title="${type}">${collectionEntryIcon(type)}</span>
                     <div class="collection-song-info">
@@ -320,10 +315,12 @@ function renderCollectionDetail() {
     const pos = state.collectionPosition;
     const posEl = document.getElementById('collectionPosition');
     posEl.textContent = total === 0 ? '—' : pos >= 0 ? `${pos + 1} / ${total}` : `— / ${total}`;
-    document.getElementById('collectionPrevBtn').disabled = pos <= 0;
-    document.getElementById('collectionNextBtn').disabled = pos >= total - 1;
+    document.getElementById('collectionPrevBtn').disabled = collectionStepTarget(-1) === -1;
+    document.getElementById('collectionNextBtn').disabled = collectionStepTarget(1) === -1;
 
-    scrollActiveCollectionSongIntoView();
+    if (orderDrag) drawOrderDrag();
+    if (reveal != null) scrollCollectionSongIntoView(`[data-entry-id="${reveal}"]`);
+    else scrollActiveCollectionSongIntoView();
     if (songs.some(s => s.item_type === 'message')) loadMessageLibraryForCollection();
 }
 
@@ -382,6 +379,7 @@ async function activateCollectionEntry(pos) {
     const entry = state.openCollection?.songs[pos];
     if (!entry) return;
     state.collectionPosition = pos;
+    state.collectionGap = null;
     const type = entry.item_type || 'song';
 
     if (type === 'logo') {
@@ -535,11 +533,8 @@ function closeCollectionAddMenu() {
 
 
 async function navigateCollection(direction) {
-    if (!state.openCollection) return;
-    const items = state.openCollection.songs;
-    const newPos = state.collectionPosition + direction;
-    if (newPos < 0 || newPos >= items.length) return;
-    await activateCollectionEntry(newPos);
+    const to = collectionStepTarget(direction);
+    if (to !== -1) await activateCollectionEntry(to);
 }
 
 

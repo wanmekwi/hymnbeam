@@ -12,6 +12,7 @@ mod import;
 mod macos_dock;
 mod messages;
 mod models;
+mod remote;
 mod settings;
 mod songs;
 
@@ -395,7 +396,11 @@ fn main() {
             save_background_image,
             open_external,
             import_message_library,
-            remove_message_library
+            remove_message_library,
+            remote::remote_start,
+            remote::remote_stop,
+            remote::remote_status,
+            remote::remote_publish_state
         ])
         .setup(|app| {
             #[cfg(target_os = "macos")]

@@ -380,6 +380,51 @@ function projectBibleVerse(book, bookName, chapter, verse, text) {
     if (bibleState.openChapter != null) renderBibleVerseGrid();
 }
 
+// The arrows and the digit keys, with scripture on screen, move within its
+// chapter, wherever it was projected from (the Bible view, or a reading in the
+// order of service). They used to act on the song open behind it, which put
+// the song back on screen in place of the reading.
+
+// Put `verse` of the chapter on screen in place of the verse that is there.
+// Nothing happens if the chapter has no such verse. Like a song's verses,
+// moving leaves a blanked screen blank. False when no scripture is on screen.
+function goToLiveBibleVerse(verse) {
+    const live = state.liveSlide;
+    if (!live || live.kind !== 'bible') return false;
+    const { payload, previewFrame } = live;
+    const at = /^(\d+):(\d+)$/.exec(payload.label || '');
+    if (!at) return true;
+    const from = Number(at[2]);
+    // The payload carries its chapter's verses in order, the first at 0.
+    const text = verse >= 1 ? payload.verses?.[verse - 1] : null;
+    if (text == null || verse === from) return true;
+    const label = `${at[1]}:${verse}`;
+    const next = {
+        ...payload,
+        text,
+        label,
+        title: String(payload.title || '').replace(/\d+:\d+$/, label),
+        // A reading in the order of service names its verse here too.
+        songId: String(payload.songId || '').replace(new RegExp(`-${at[1]}-${from}$`), `-${at[1]}-${verse}`),
+    };
+    sendSlideToProjector('bible', next, previewFrame, { keepBlank: true });
+    // The Bible view marks the verse on screen, if this is its chapter.
+    const inView = previewFrame === document.getElementById('biblePreviewFrame')
+        && bibleState.openBook && String(bibleState.openChapter) === at[1]
+        && next.title === `${bibleState.openBook.name} ${label}`;
+    if (inView) {
+        bibleState.activeVerse = verse;
+        renderBibleVerseGrid();
+    }
+    return true;
+}
+
+// → / ←: the next or previous verse, stopping at the chapter's ends.
+function stepLiveBible(direction) {
+    const at = /^\d+:(\d+)$/.exec(state.liveSlide?.kind === 'bible' ? state.liveSlide.payload.label || '' : '');
+    return goToLiveBibleVerse(at ? Number(at[1]) + direction : NaN);
+}
+
 function parseReference(query) {
     const m = normRef(query).match(REF_RE);
     if (!m) return null;

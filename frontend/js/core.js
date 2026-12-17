@@ -36,6 +36,7 @@ const state = {
     collections: [],        // all collection summaries
     openCollection: null,   // currently open collection (full with songs)
     collectionPosition: -1, // index of active song in open collection
+    collectionGap: null,    // where the active one was, if it has been taken out: the index Next goes to
     settings: null,         // display settings (typography + background)
     // On screen in place of the song's verse: a Bible verse or a message
     // paragraph, as {kind, payload, previewFrame}. Null while the song is live.
@@ -54,6 +55,9 @@ const DEFAULT_SETTINGS = {
     layout: { showTitleBar: true, showMetaBar: true, showVerseLabel: false, autoBreakLines: true, safeAreaPct: 5 },
     transition: { style: 'fade-up', durationMs: 400 },
     logo: { image: null },
+    // Remote control from a tablet (remote.js): whether it is turned on again
+    // at start-up. Off until the operator turns it on.
+    remote: { enabled: false },
     // Bible display overrides. While `separate` is false the projector uses the
     // song settings above for Bible verses too; when turned on, these fields
     // (seeded from the song settings the first time) drive Bible verses instead.

@@ -230,11 +230,14 @@ function openConfirm({ title, message, confirmLabel, onConfirm }) {
 
 function openDeleteConfirm() {
     if (!state.currentSong) return;
+    // The song the question names is the one deleted, even if another has
+    // been opened while the question stood (the remote control can do that).
+    const song = { id: state.currentSong.id, title: state.currentSong.title };
     openConfirm({
         title: 'Delete Song',
-        message: `Are you sure you want to delete "${state.currentSong.title}"?`,
+        message: `Are you sure you want to delete "${song.title}"?`,
         confirmLabel: 'Delete',
-        onConfirm: deleteSong,
+        onConfirm: () => deleteSong(song),
     });
 }
 
@@ -245,23 +248,25 @@ function closeDeleteConfirm() {
 }
 
 
-async function deleteSong() {
-    if (!state.currentSong) return;
+async function deleteSong(song) {
+    if (!song) return;
 
     try {
-        const response = await fetch(`${API_URL}/songs/${state.currentSong.id}`, {
+        const response = await fetch(`${API_URL}/songs/${song.id}`, {
             method: 'DELETE'
         });
 
         if (!response.ok) throw new Error('Failed to delete song');
 
-        const title = state.currentSong.title;
-        const deletedId = state.currentSong.id;
-        state.currentSong = null;
-        state.currentVerseIndex = 0;
-
+        const title = song.title;
+        const deletedId = song.id;
         closeDeleteConfirm();
-        renderSongDisplay();
+        // If it is still the song that is open, nothing is open now.
+        if (state.currentSong?.id === deletedId) {
+            state.currentSong = null;
+            state.currentVerseIndex = 0;
+            renderSongDisplay();
+        }
         await fetchSongs();
         fetchCollections();
         updateStatus(`Deleted "${title}"`, {

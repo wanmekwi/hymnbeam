@@ -1,0 +1,1334 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#0f1114">
+<title>HymnBeam Remote</title>
+<!--
+  The remote control: one page, served to a tablet or phone on the same network
+  while "Remote control" is on in HymnBeam's settings (src-tauri/src/remote.rs).
+  It is for whoever is leading from the front: what is on screen now and what
+  comes next, on and back, blank and logo, the order of service, and finding a
+  song, a passage or a sermon to put on screen.
+
+  It holds no state of its own beyond what it is browsing. What is on screen
+  comes from the operator window (GET /api/state, which waits for a change),
+  and everything it does is a request for the operator window to do it
+  (POST /api/action), so the two can never disagree for long.
+
+  Self-contained: no script or style is loaded from anywhere else.
+-->
+<style>
+@font-face {
+    font-family: 'Montserrat';
+    font-style: normal;
+    font-weight: 400 700;
+    font-display: swap;
+    src: url('font.woff2') format('woff2');
+}
+
+:root {
+    --bg: #0f1114;
+    --panel: #181b20;
+    --raised: #1f2329;
+    --high: #262b33;
+    --text: #f4f4f5;
+    --soft: #a1a1aa;
+    --muted: #8c8c96;
+    --accent: #d4a855;
+    --accent-glow: rgba(212, 168, 85, 0.15);
+    --accent-line: rgba(212, 168, 85, 0.45);
+    --line: rgba(255, 255, 255, 0.08);
+    --warn: #e5484d;
+    --radius: 12px;
+    /* A hundredth of the height that is showing. On a phone the browser's bars
+       come and go, and 1vh is measured as if they were gone. */
+    --h: 1vh;
+}
+@supports (height: 1dvh) { :root { --h: 1dvh; } }
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+html, body { height: 100%; }
+
+body {
+    font-family: 'Montserrat', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    font-size: 16px;
+    line-height: 1.4;
+    color: var(--text);
+    background: var(--bg);
+    -webkit-font-smoothing: antialiased;
+    -webkit-text-size-adjust: 100%;
+    /* No double-tap zoom: a second tap on Next is a second Next. */
+    touch-action: manipulation;
+    overscroll-behavior: none;
+}
+
+button, input { font: inherit; color: inherit; }
+button { cursor: pointer; -webkit-tap-highlight-color: transparent; }
+[hidden] { display: none !important; }
+
+/* ---- Pairing ---- */
+.pair {
+    min-height: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 18px;
+    padding: 32px 24px;
+    text-align: center;
+}
+.pair h1 { font-size: 26px; font-weight: 500; }
+.pair p { max-width: 340px; color: var(--soft); }
+.pair input {
+    width: 240px;
+    padding: 16px 12px;
+    font-size: 34px;
+    font-weight: 600;
+    letter-spacing: 0.22em;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+    background: var(--raised);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    outline: none;
+}
+.pair input:focus { border-color: var(--accent-line); box-shadow: 0 0 0 4px var(--accent-glow); }
+.pair .error { min-height: 1.4em; color: var(--warn); }
+
+/* ---- Frame ---- */
+.app {
+    height: 100%;
+    display: grid;
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+    gap: 14px;
+    padding: 14px;
+    padding: max(14px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right))
+             max(14px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
+}
+
+.column {
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: 52px;
+    padding: 0 18px;
+    font-size: 16px;
+    font-weight: 600;
+    background: var(--raised);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    transition: background 120ms ease, border-color 120ms ease, transform 80ms ease;
+}
+.btn:active { transform: scale(0.97); background: var(--high); }
+.btn:disabled { opacity: 0.35; }
+.btn svg { width: 20px; height: 20px; flex-shrink: 0; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--bg); }
+.btn.on { background: var(--accent); border-color: var(--accent); color: var(--bg); }
+button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* ---- Now ---- */
+.status {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 24px;
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--muted);
+}
+.status .dot { width: 9px; height: 9px; border-radius: 50%; background: #4ade80; flex-shrink: 0; }
+.status.offline .dot { background: var(--warn); }
+.status .flag { color: var(--warn); }
+.status .spacer { flex: 1; }
+.status button {
+    padding: 4px 8px;
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--muted);
+    background: none;
+    border: 0;
+}
+
+.live {
+    flex: 1 1 0;
+    min-height: 120px;
+    display: flex;
+    flex-direction: column;
+    background: var(--accent-glow);
+    border: 1px solid var(--accent-line);
+    border-radius: var(--radius);
+    overflow: hidden;
+}
+.live.covered { background: var(--panel); border-color: var(--line); }
+.live-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 2px 10px;
+    padding: 12px 16px 0;
+}
+.live-title { max-width: 100%; font-size: 15px; font-weight: 600; color: var(--accent); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.live.covered .live-title { color: var(--soft); }
+.live-label { max-width: 100%; font-size: 12px; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; color: var(--soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.live-cover {
+    margin: 10px 16px 0;
+    padding: 8px 12px;
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--bg);
+    background: var(--accent);
+    border-radius: 8px;
+}
+.live-text {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    padding: 10px 16px 16px;
+    font-size: clamp(20px, 2.7vw, 34px);
+    font-weight: 500;
+    line-height: 1.32;
+    white-space: pre-line;
+}
+.live.covered .live-text { opacity: 0.45; }
+.live-text.prose { white-space: normal; font-size: clamp(17px, 1.9vw, 24px); line-height: 1.45; }
+.live-text .para + .para { margin-top: 0.7em; }
+.live-text .num { margin-right: 8px; font-size: 0.62em; font-weight: 600; color: var(--muted); vertical-align: 0.25em; }
+.live-text .none { display: block; color: var(--muted); font-size: 18px; font-weight: 400; line-height: 1.45; }
+
+.next {
+    flex: 0 0 auto;
+    max-height: 24%;
+    overflow: hidden;
+    padding: 10px 16px 12px;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+}
+.next-label { font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+.next-text { margin-top: 2px; font-size: clamp(14px, 1.5vw, 18px); color: var(--soft); white-space: pre-line; }
+
+.chips { flex-shrink: 0; display: flex; gap: 6px; overflow-x: auto; -webkit-overflow-scrolling: touch; padding-bottom: 2px; scrollbar-width: none; }
+.chips::-webkit-scrollbar { display: none; }
+.chip {
+    flex-shrink: 0;
+    min-width: 52px;
+    min-height: 44px;
+    padding: 0 12px;
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--soft);
+    background: var(--raised);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+}
+.chip.chorus { color: #4ade80; border-color: rgba(74, 222, 128, 0.3); }
+.chip.on { color: var(--bg); background: var(--accent); border-color: var(--accent); }
+.chip.chorus.on { background: #4ade80; border-color: #4ade80; }
+
+/* Back, Next, Logo and Blank. Beside the lists they are simply the foot of the
+   column; on a phone they are kept on the screen (see the end of the styles). */
+.dock { display: contents; }
+.steps { display: grid; grid-template-columns: 1fr 1.6fr; gap: 10px; }
+.steps .btn { min-height: 84px; font-size: 20px; }
+.steps .btn svg { width: 26px; height: 26px; }
+.pages { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.toggles { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+
+/* ---- Browse ---- */
+.tabs { display: flex; gap: 6px; padding: 4px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); }
+.tab {
+    flex: 1;
+    min-height: 44px;
+    padding: 0 6px;
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--soft);
+    background: none;
+    border: 0;
+    border-radius: 9px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.tab.on { color: var(--text); background: var(--high); }
+
+.pane {
+    flex: 1 1 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    overflow: hidden;
+}
+.pane-head { display: flex; align-items: center; gap: 8px; padding: 10px; border-bottom: 1px solid var(--line); }
+.pane-head .btn { min-height: 46px; padding: 0 14px; font-size: 15px; }
+.pane-head .grow { flex: 1; min-width: 0; }
+.pane-title { flex: 1; min-width: 0; padding: 0 6px; font-size: 16px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.search {
+    flex: 1;
+    min-width: 0;
+    min-height: 46px;
+    padding: 0 14px;
+    font-size: 17px;
+    background: var(--raised);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    outline: none;
+    -webkit-appearance: none;
+    appearance: none;
+}
+.search::placeholder { color: var(--muted); }
+.search:focus { border-color: var(--accent-line); box-shadow: 0 0 0 3px var(--accent-glow); }
+
+.list { flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 6px; }
+.row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    min-height: 56px;
+    padding: 8px 12px;
+    text-align: left;
+    background: none;
+    border: 1px solid transparent;
+    border-radius: 10px;
+}
+.row:active { background: var(--raised); }
+.row.sel { background: var(--accent-glow); border-color: var(--accent-line); }
+.row.now .row-title::after { content: ' \25CF'; color: var(--accent); font-size: 0.7em; vertical-align: 0.15em; }
+.row-lead { flex-shrink: 0; min-width: 40px; font-size: 13px; font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; }
+.row-main { flex: 1; min-width: 0; }
+.row-title { font-size: 16px; font-weight: 500; }
+.row-sub { font-size: 13px; color: var(--muted); }
+.row-text { font-size: 15px; color: var(--soft); white-space: pre-line; }
+.row-text mark { background: rgba(255, 196, 37, 0.3); color: var(--text); border-radius: 3px; }
+.row-key { flex-shrink: 0; padding: 2px 7px; font-size: 12px; font-weight: 600; color: var(--accent); background: var(--accent-glow); border-radius: 4px; }
+.section { padding: 12px 12px 4px; font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+.empty { padding: 28px 16px; text-align: center; color: var(--muted); }
+
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 6px; padding: 6px; }
+.grid.numbers { grid-template-columns: repeat(auto-fill, minmax(56px, 1fr)); }
+.cell:disabled { opacity: 0.35; }
+.cell {
+    min-height: 50px;
+    padding: 4px 6px;
+    font-size: 14px;
+    font-weight: 600;
+    background: var(--raised);
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* What is chosen, and the one button that puts it on screen. */
+.project {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 10px;
+    border-top: 1px solid var(--accent-line);
+    background: var(--accent-glow);
+}
+.project-what { flex: 1; min-width: 0; }
+.project-title { font-size: 15px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.project-sub { font-size: 12px; color: var(--soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.project .btn { min-height: 56px; padding: 0 24px; font-size: 17px; }
+
+.toast {
+    position: fixed;
+    left: 50%;
+    bottom: max(20px, env(safe-area-inset-bottom));
+    transform: translateX(-50%);
+    max-width: 86vw;
+    padding: 12px 18px;
+    font-size: 15px;
+    background: var(--high);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+    z-index: 10;
+}
+
+/* A phone or a tablet held upright: one column, the screen's half first and
+   the lists below it. Back, Next, Logo and Blank stay at the foot of the
+   screen wherever the page is scrolled to, and what is chosen sits on top of
+   them, so neither is ever something to go looking for.
+   (The same condition is in the script, as ONE_COLUMN.) */
+@media (max-width: 559px), (orientation: portrait) and (max-width: 1000px) {
+    :root {
+        --dock: calc(124px + max(10px, env(safe-area-inset-bottom)));
+        /* The height above the dock, less the row of tabs and the gaps. */
+        --room: calc(100 * var(--h) - var(--dock) - 94px);
+    }
+    html, body { height: auto; }
+    .pair { min-height: calc(100 * var(--h)); }
+    .app { height: auto; grid-template-columns: minmax(0, 1fr); gap: 12px; padding-bottom: calc(var(--dock) + 14px); }
+    /* A height of its own, whatever the verse: the tabs stay in sight below. */
+    .column:first-child { height: min(var(--room), 60 * var(--h)); }
+    .live { min-height: 0; }
+    .live-text { font-size: clamp(19px, 5vw, 30px); }
+    .live-text.prose { font-size: clamp(16px, 3.6vw, 22px); }
+    .dock {
+        position: fixed;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        z-index: 5;
+        display: grid;
+        grid-template-rows: 60px 46px;
+        gap: 8px;
+        height: var(--dock);
+        padding: 10px max(14px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
+        background: var(--bg);
+        border-top: 1px solid var(--line);
+    }
+    .dock .btn { min-height: 0; }
+    .pane { flex: none; height: var(--room); }
+    .project {
+        position: fixed;
+        left: 0;
+        right: 0;
+        bottom: var(--dock);
+        z-index: 5;
+        padding: 10px max(14px, env(safe-area-inset-right)) 10px max(14px, env(safe-area-inset-left));
+        background: linear-gradient(var(--accent-glow), var(--accent-glow)), var(--bg);
+    }
+    /* So that the end of a list can be brought clear of it. */
+    .list { padding-bottom: 88px; }
+    .toast { bottom: calc(var(--dock) + 12px); }
+}
+@media (max-width: 559px) {
+    .tab { padding: 0 2px; font-size: 14px; }
+    .next { padding: 8px 14px; }
+    .next-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+}
+
+/* A phone on its side: two columns, but little height. The four buttons share
+   one row, and what comes next has one line. */
+@media (min-width: 560px) and (max-height: 480px) {
+    .app { gap: 10px; padding-top: max(8px, env(safe-area-inset-top)); padding-bottom: max(8px, env(safe-area-inset-bottom)); }
+    .column { gap: 8px; }
+    .status { min-height: 20px; }
+    .live { min-height: 0; }
+    .live-head { flex-wrap: nowrap; padding: 8px 12px 0; }
+    .live-title { flex: 0 1 auto; min-width: 0; font-size: 14px; }
+    .live-label { flex: 1 0 auto; font-size: 11px; }
+    .live-text { padding: 6px 12px 10px; font-size: 18px; }
+    .live-text.prose { font-size: 16px; }
+    .live-cover { margin: 6px 12px 0; padding: 4px 10px; }
+    .next { display: flex; align-items: baseline; gap: 8px; max-height: none; padding: 6px 12px; }
+    .next-label { flex-shrink: 0; }
+    .next-text { min-width: 0; margin: 0; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .chip { min-width: 46px; min-height: 36px; font-size: 14px; }
+    .pages .btn { min-height: 38px; font-size: 14px; }
+    .dock { display: grid; grid-template-columns: 1fr 1.5fr 0.85fr 0.85fr; gap: 8px; }
+    .steps, .toggles { display: contents; }
+    .dock .btn { min-height: 52px; padding: 0 4px; gap: 4px; font-size: 15px; }
+    .steps .btn svg { width: 18px; height: 18px; }
+    .tabs { padding: 3px; }
+    .tab { flex: 1 1 auto; min-height: 36px; padding: 0 2px; font-size: 14px; }
+    .pane-head { padding: 6px; }
+    .pane-head .btn, .search { min-height: 40px; }
+    .project { padding: 6px 8px; }
+    .project .btn { min-height: 44px; padding: 0 18px; font-size: 16px; }
+}
+</style>
+</head>
+<body>
+
+<main class="pair" id="pairView" hidden>
+    <h1>HymnBeam Remote</h1>
+    <p>Type the PIN shown on the computer, in HymnBeam under Settings, Remote.</p>
+    <input id="pinInput" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="one-time-code"
+           maxlength="7" placeholder="000 000" aria-label="PIN">
+    <button class="btn primary" id="pairBtn" type="button">Pair this device</button>
+    <div class="error" id="pairError" role="alert"></div>
+</main>
+
+<div class="app" id="appView" hidden>
+    <section class="column" aria-label="On screen">
+        <div class="status" id="status">
+            <span class="dot"></span>
+            <span id="statusText">Connecting</span>
+            <span class="flag" id="statusFlag"></span>
+            <span class="spacer"></span>
+            <button type="button" id="unpairBtn">Unpair</button>
+        </div>
+
+        <div class="live" id="live">
+            <div class="live-head">
+                <span class="live-title" id="liveTitle"></span>
+                <span class="live-label" id="liveLabel"></span>
+            </div>
+            <div class="live-cover" id="liveCover" hidden></div>
+            <div class="live-text" id="liveText"></div>
+        </div>
+
+        <div class="next" id="next" hidden>
+            <div class="next-label" id="nextLabel">Next</div>
+            <div class="next-text" id="nextText"></div>
+        </div>
+
+        <div class="chips" id="chips" hidden></div>
+
+        <div class="pages" id="pages" hidden>
+            <button class="btn" type="button" data-do="screen" data-dir="-1">Page back</button>
+            <button class="btn" type="button" data-do="screen" data-dir="1">Page on</button>
+        </div>
+
+        <div class="dock">
+            <div class="steps">
+                <button class="btn" type="button" id="prevBtn" data-do="step" data-dir="-1">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
+                    Back
+                </button>
+                <button class="btn primary" type="button" id="nextBtn" data-do="step" data-dir="1">
+                    Next
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>
+                </button>
+            </div>
+
+            <div class="toggles">
+                <button class="btn" type="button" id="logoBtn" aria-pressed="false">Logo</button>
+                <button class="btn" type="button" id="blankBtn" aria-pressed="false">Blank</button>
+            </div>
+        </div>
+    </section>
+
+    <section class="column" aria-label="Find and choose">
+        <div class="tabs" id="tabs" role="tablist">
+            <button class="tab on" type="button" data-tab="service" role="tab">Service</button>
+            <button class="tab" type="button" data-tab="songs" role="tab">Songs</button>
+            <button class="tab" type="button" data-tab="bible" role="tab">Bible</button>
+            <button class="tab" type="button" data-tab="messages" role="tab" id="messagesTab" hidden>Sermons</button>
+        </div>
+
+        <div class="pane">
+            <div class="pane-head" id="paneHead"></div>
+            <div class="list" id="list"></div>
+            <div class="project" id="project" hidden>
+                <div class="project-what">
+                    <div class="project-title" id="projectTitle"></div>
+                    <div class="project-sub" id="projectSub"></div>
+                </div>
+                <button class="btn primary" type="button" id="projectBtn">Project</button>
+            </div>
+        </div>
+    </section>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+
+<script>
+'use strict';
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+// ---- The token ----------------------------------------------------------------
+// Kept on the device, so that a tablet that has gone to sleep, or a page that
+// was reloaded, is still paired. The app forgets it when the remote is turned off.
+const TOKEN_KEY = 'hymnbeam.remote.token';
+let token = null;
+try { token = localStorage.getItem(TOKEN_KEY); } catch (e) { /* private browsing: kept for this visit only */ }
+
+function setToken(value) {
+    token = value;
+    try {
+        if (value) localStorage.setItem(TOKEN_KEY, value);
+        else localStorage.removeItem(TOKEN_KEY);
+    } catch (e) { /* as above */ }
+}
+
+class NotPaired extends Error {}
+
+async function api(path, options = {}) {
+    const response = await fetch('api' + path, {
+        ...options,
+        headers: { ...(options.body ? { 'Content-Type': 'application/json' } : {}), Authorization: 'Bearer ' + token },
+        cache: 'no-store',
+    });
+    if (response.status === 401) {
+        showPairing('This device is no longer paired. Type the PIN again.');
+        throw new NotPaired();
+    }
+    if (!response.ok) throw new Error(`${path}: ${response.status}`);
+    return response.json();
+}
+
+// Ask the operator window to do something. What it did comes back as a change
+// to what is on screen (see watchState), not as an answer here.
+function act(action) {
+    return api('/action', { method: 'POST', body: JSON.stringify(action) }).catch(e => {
+        if (!(e instanceof NotPaired)) toast('HymnBeam did not answer. Is it still running?');
+    });
+}
+
+// ---- Pairing ------------------------------------------------------------------
+
+function showPairing(message = '') {
+    setToken(null);
+    stopWatching();
+    $('appView').hidden = true;
+    $('pairView').hidden = false;
+    $('pairError').textContent = message;
+    $('pinInput').value = '';
+}
+
+async function pairWith(pin) {
+    const digits = String(pin).replace(/\D/g, '');
+    if (digits.length !== 6) {
+        $('pairError').textContent = 'The PIN is six digits.';
+        return false;
+    }
+    $('pairBtn').disabled = true;
+    try {
+        const response = await fetch('api/pair', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pin: digits }),
+        });
+        const body = await response.json().catch(() => ({}));
+        if (response.ok && body.token) {
+            setToken(body.token);
+            start();
+            return true;
+        }
+        $('pairError').textContent = response.status === 429
+            ? `Too many wrong PINs. Try again in ${body.retry_after || 60} seconds.`
+            : 'That is not the PIN on the computer.';
+    } catch (e) {
+        $('pairError').textContent = 'HymnBeam did not answer. Is the remote still turned on?';
+    } finally {
+        $('pairBtn').disabled = false;
+    }
+    return false;
+}
+
+$('pairBtn').addEventListener('click', () => pairWith($('pinInput').value));
+$('pinInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') pairWith($('pinInput').value); });
+$('pinInput').addEventListener('input', () => {
+    const digits = $('pinInput').value.replace(/\D/g, '').slice(0, 6);
+    $('pinInput').value = digits.length > 3 ? `${digits.slice(0, 3)} ${digits.slice(3)}` : digits;
+    if (digits.length === 6) pairWith(digits);
+});
+$('unpairBtn').addEventListener('click', () => showPairing());
+
+// ---- What is on screen --------------------------------------------------------
+
+let S = null;            // the operator window's description of the screen
+let version = null;      // which one we have, for the next request to wait on
+let watching = null;     // the request in flight: an AbortController
+let noticeSeen = 0;
+
+function stopWatching() {
+    if (watching) watching.abort();
+    watching = null;
+}
+
+// One request at a time, each waiting (up to 25 s, on the app's side) for the
+// screen to change. A failure waits a moment and tries again.
+async function watchState() {
+    stopWatching();
+    const mine = watching = new AbortController();
+    while (watching === mine) {
+        try {
+            const response = await fetch('api/state' + (version != null ? `?v=${version}` : ''), {
+                headers: { Authorization: 'Bearer ' + token }, cache: 'no-store', signal: mine.signal,
+            });
+            if (response.status === 401) { showPairing('This device is no longer paired. Type the PIN again.'); return; }
+            if (!response.ok) throw new Error(String(response.status));
+            const body = await response.json();
+            if (watching !== mine) return;
+            version = body.v;
+            S = body.state;
+            setOnline(true);
+            renderNow();
+            // Only the order of service shows the screen's state in its list.
+            if (tab === 'service') renderPane();
+        } catch (e) {
+            if (watching !== mine) return;
+            setOnline(false);
+            await new Promise(r => setTimeout(r, 1500));
+        }
+    }
+}
+
+// A tablet that has been asleep may have a request that died with the Wi-Fi:
+// ask afresh the moment it is looked at again.
+document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && token) { version = null; watchState(); }
+});
+
+function setOnline(online) {
+    $('status').classList.toggle('offline', !online);
+    $('statusText').textContent = online ? 'Connected' : 'Reconnecting';
+}
+
+const shortLabel = (label) => {
+    const text = String(label || '').trim();
+    const verse = /^verse\s*(\d+)/i.exec(text);
+    if (verse) return 'V' + verse[1];
+    if (/^pre/i.test(text)) return 'PC';
+    if (/chorus|refrain/i.test(text)) return 'C';
+    if (/bridge/i.test(text)) return 'B';
+    return text.slice(0, 3) || '?';
+};
+
+function renderNow() {
+    const slide = S?.slide || { kind: 'none' };
+    const covered = !!(S?.blank || S?.logo);
+    $('statusFlag').textContent = S && !S.projectorOpen ? 'Projector is closed' : '';
+
+    $('live').classList.toggle('covered', covered || slide.kind === 'none');
+    $('liveCover').hidden = !covered;
+    $('liveCover').textContent = S?.logo ? 'The logo is on screen' : 'The screen is blank';
+
+    const text = $('liveText');
+    text.classList.toggle('prose', slide.kind === 'message');
+    if (!S) {
+        $('liveTitle').textContent = '';
+        $('liveLabel').textContent = '';
+        text.innerHTML = '<span class="none">Waiting for HymnBeam…</span>';
+    } else if (slide.kind === 'song') {
+        const number = S.song?.number != null ? `#${S.song.number} ` : '';
+        $('liveTitle').textContent = number + slide.title;
+        $('liveLabel').textContent = [slide.label, S.song?.key ? `Key ${S.song.key}` : ''].filter(Boolean).join(' · ');
+        text.textContent = slide.text;
+    } else if (slide.kind === 'bible') {
+        $('liveTitle').textContent = slide.title;
+        $('liveLabel').textContent = 'Scripture';
+        text.textContent = slide.text;
+    } else if (slide.kind === 'message') {
+        $('liveTitle').textContent = slide.title;
+        $('liveLabel').textContent = slide.sub || '';
+        text.innerHTML = slide.paragraphs.map(p =>
+            `<div class="para">${p.number != null ? `<span class="num">${esc(p.number)}</span>` : ''}${esc(p.text)}</div>`).join('');
+    } else {
+        $('liveTitle').textContent = '';
+        $('liveLabel').textContent = '';
+        text.innerHTML = '<span class="none">Nothing is on screen. Choose a song, a passage or an item of the service.</span>';
+    }
+
+    // What Next will show; for a song at its end, say so.
+    const next = S?.next;
+    const songEnd = slide.kind === 'song' && !next;
+    $('next').hidden = !(next || songEnd);
+    $('nextLabel').textContent = next ? `Next · ${next.label}` : 'Next';
+    $('nextText').textContent = next ? next.text : 'End of song';
+
+    $('prevBtn').disabled = !slide.hasPrev;
+    $('nextBtn').disabled = !slide.hasNext;
+    $('pages').hidden = slide.kind !== 'message';
+
+    // The running order (verse, chorus, verse…) of the song on screen: tap to
+    // go there. Not shown while scripture or a message is on screen in front
+    // of the song: one tap there would put the song back over it.
+    const song = S?.song;
+    const chips = $('chips');
+    chips.hidden = !(song && song.onScreen && song.order.length > 1);
+    if (!chips.hidden) {
+        chips.innerHTML = song.order.map((index, pos) => {
+            const label = song.verses[index]?.label || '';
+            const chorus = /chorus|refrain/i.test(label) ? ' chorus' : '';
+            const on = song.onScreen && pos === song.pos ? ' on' : '';
+            return `<button class="chip${chorus}${on}" type="button" data-pos="${pos}" title="${esc(label)}">${esc(shortLabel(label))}</button>`;
+        }).join('');
+        // Bring the one on screen to the middle of the row, moving the row
+        // only: scrollIntoView would move the page under the reader as well.
+        const on = chips.querySelector('.chip.on');
+        if (on) chips.scrollLeft = on.offsetLeft - chips.offsetLeft - (chips.clientWidth - on.offsetWidth) / 2;
+    }
+
+    for (const [id, on] of [['blankBtn', !!S?.blank], ['logoBtn', !!S?.logo]]) {
+        $(id).classList.toggle('on', on);
+        $(id).setAttribute('aria-pressed', String(on));
+    }
+
+    const messages = S?.messages;
+    $('messagesTab').hidden = !messages;
+    if (messages) $('messagesTab').textContent = messages.label;
+    if (!messages && tab === 'messages') setTab('service');
+
+    if (S?.notice && S.notice.at !== noticeSeen) {
+        noticeSeen = S.notice.at;
+        toast(S.notice.text.charAt(0).toUpperCase() + S.notice.text.slice(1));
+    }
+}
+
+document.querySelector('.column').addEventListener('click', (e) => {
+    const step = e.target.closest('[data-do]');
+    if (step) { act({ action: step.dataset.do, dir: Number(step.dataset.dir) }); return; }
+    const chip = e.target.closest('.chip');
+    if (chip) act({ action: 'nav', pos: Number(chip.dataset.pos) });
+});
+$('blankBtn').addEventListener('click', () => act({ action: 'blank', on: !S?.blank }));
+$('logoBtn').addEventListener('click', () => act({ action: 'logo', on: !S?.logo }));
+
+let toastTimer = null;
+function toast(text) {
+    $('toast').textContent = text;
+    $('toast').hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { $('toast').hidden = true; }, 4500);
+}
+
+// ---- Finding and choosing -----------------------------------------------------
+//
+// Each tab draws a head (a search box or a title with a way back) and a list.
+// Tapping a row only chooses it: what is chosen shows in the bar at the foot,
+// and its Project button is what puts it on screen. So a finger resting on a
+// list, or a scroll that ends as a tap, never changes what the room is looking at.
+
+let tab = 'service';
+let chosen = null;       // {title, sub, action}
+
+const view = {
+    service: { browse: null, picking: false, collections: null },
+    songs: { query: '', all: null, loadedAt: 0, lyrics: [], lyricsFor: '', song: null, verse: 0 },
+    bible: { query: '', books: null, book: null, chapter: null, verses: null, hits: null },
+    messages: { query: '', works: null, hits: null, hitsFor: '', work: null, paragraphs: null },
+};
+
+function choose(title, sub, action) {
+    chosen = action ? { title, sub, action } : null;
+    $('project').hidden = !chosen;
+    if (!chosen) return;
+    $('projectTitle').textContent = title;
+    $('projectSub').textContent = sub || '';
+}
+
+$('projectBtn').addEventListener('click', async () => {
+    if (!chosen) return;
+    const action = chosen.action;
+    choose();
+    await act(action);
+    renderPane();
+    // In one column, what was just put on screen is at the top of the page.
+    if (ONE_COLUMN.matches) window.scrollTo({ top: 0, behavior: 'smooth' });
+});
+const ONE_COLUMN = window.matchMedia
+    ? window.matchMedia('(max-width: 559px), (orientation: portrait) and (max-width: 1000px)') : { matches: false };
+
+function setTab(name) {
+    tab = name;
+    choose();
+    for (const button of document.querySelectorAll('.tab')) button.classList.toggle('on', button.dataset.tab === name);
+    renderPane(true);
+}
+$('tabs').addEventListener('click', (e) => {
+    const button = e.target.closest('.tab');
+    if (!button) return;
+    setTab(button.dataset.tab);
+    // In one column the lists are below: bring them up, to fill the screen.
+    if (ONE_COLUMN.matches) window.scrollTo({ top: $('tabs').offsetTop - 14, behavior: 'smooth' });
+});
+
+const debounced = (fn, ms) => { let t; return (...args) => { clearTimeout(t); t = setTimeout(() => fn(...args), ms); }; };
+const fold = (s) => String(s || '').toLowerCase().normalize('NFKD').replace(/[^a-z0-9 ]+/g, '').replace(/\s+/g, ' ').trim();
+
+// The head is rebuilt only when asked (`fresh`), so that a search box keeps
+// its keyboard while results and the screen's state come and go beneath it.
+let headFor = null;
+function renderPane(fresh = false) {
+    if ($('appView').hidden) return;
+    const draw = { service: drawService, songs: drawSongs, bible: drawBible, messages: drawMessages }[tab];
+    draw(fresh || headFor !== tab);
+    headFor = tab;
+}
+
+function head(html) { $('paneHead').innerHTML = html; }
+function list(html) { $('list').innerHTML = html; }
+const loading = () => list('<div class="empty">Loading…</div>');
+const failed = () => list('<div class="empty">Could not reach HymnBeam.</div>');
+
+// A row that chooses on tap. `data` is kept on the element for the tap.
+function row({ lead = '', title = '', sub = '', text = '', key = '', sel = false, now = false, data = {} }) {
+    const attrs = Object.entries(data).map(([k, v]) => ` data-${k}="${esc(v)}"`).join('');
+    return `<button class="row${sel ? ' sel' : ''}${now ? ' now' : ''}" type="button"${attrs}>
+        ${lead !== '' ? `<span class="row-lead">${esc(lead)}</span>` : ''}
+        <span class="row-main">
+            ${title ? `<div class="row-title">${esc(title)}</div>` : ''}
+            ${sub ? `<div class="row-sub">${esc(sub)}</div>` : ''}
+            ${text ? `<div class="row-text">${text}</div>` : ''}
+        </span>
+        ${key ? `<span class="row-key">${esc(key)}</span>` : ''}
+    </button>`;
+}
+
+// ---- Service: the open collection, in order ------------------------------------
+
+const ENTRY_KIND = { song: 'Song', bible: 'Scripture', message: 'Sermon quote', logo: 'Holding slide' };
+
+function serviceShown() {
+    const v = view.service;
+    return v.browse || S?.collection || null;
+}
+
+async function drawService(fresh) {
+    const v = view.service;
+    if (v.picking) {
+        if (fresh) head(`<button class="btn" type="button" data-act="back">Back</button><div class="pane-title">Collections</div>`);
+        if (!v.collections) {
+            loading();
+            try { v.collections = await api('/collections'); } catch (e) { return failed(); }
+            if (tab !== 'service' || !v.picking) return;
+        }
+        list(v.collections.length
+            ? v.collections.map(c => row({
+                title: c.name, sub: c.song_count === 1 ? '1 item' : `${c.song_count} items`, data: { collection: c.id },
+            })).join('')
+            : '<div class="empty">No collections yet. They are made on the computer.</div>');
+        return;
+    }
+    // A collection looked through here and then projected from is now the
+    // one open on the computer: follow that from here on.
+    if (v.browse && S?.collection?.id === v.browse.id) v.browse = null;
+    const shown = serviceShown();
+    head(`<div class="pane-title">${esc(shown ? shown.name : 'Order of service')}</div>
+          <button class="btn" type="button" data-act="pick">Collections</button>`);
+    if (!shown) {
+        list('<div class="empty">No collection is open. Choose one from Collections.</div>');
+        return;
+    }
+    const live = !v.browse;
+    const entries = shown.entries;
+    list((live ? `<div class="grid" style="grid-template-columns:1fr 1fr">
+            <button class="cell" type="button" data-item="-1" ${shown.hasPrev ? '' : 'disabled'}>Previous item</button>
+            <button class="cell" type="button" data-item="1" ${shown.hasNext ? '' : 'disabled'}>Next item</button>
+        </div>` : '')
+        + (entries.length ? entries.map((entry, pos) => row({
+            lead: pos + 1, title: entry.title, sub: entry.sub || ENTRY_KIND[entry.type] || '',
+            now: live && pos === shown.pos,
+            sel: chosen?.action.action === 'entry' && chosen.action.collection === shown.id && chosen.action.pos === pos,
+            data: { entry: pos },
+        })).join('') : '<div class="empty">This collection is empty.</div>'));
+}
+
+async function serviceTap(e) {
+    const v = view.service;
+    const actBtn = e.target.closest('[data-act]');
+    if (actBtn) {
+        v.picking = actBtn.dataset.act === 'pick';
+        if (v.picking) v.collections = null;      // read afresh each time
+        choose();
+        return renderPane(true);
+    }
+    const item = e.target.closest('[data-item]');
+    if (item) return act({ action: 'item', dir: Number(item.dataset.item) });
+    const collection = e.target.closest('[data-collection]');
+    if (collection) {
+        const id = Number(collection.dataset.collection);
+        v.picking = false;
+        v.browse = null;
+        if (S?.collection?.id !== id) {
+            loading();
+            try {
+                const c = await api(`/collections/${id}`);
+                v.browse = {
+                    id: c.id, name: c.name, pos: -1,
+                    entries: c.songs.map(s => ({
+                        id: s.id, type: s.item_type || 'song', title: s.title,
+                        sub: (s.item_type || 'song') === 'song' ? (s.author || '') : '',
+                    })),
+                };
+            } catch (err) { return failed(); }
+        }
+        return renderPane(true);
+    }
+    const entry = e.target.closest('[data-entry]');
+    const shown = serviceShown();
+    if (entry && shown) {
+        const pos = Number(entry.dataset.entry);
+        const picked = shown.entries[pos];
+        choose(picked.title, `${shown.name} · item ${pos + 1}`, { action: 'entry', collection: shown.id, pos });
+        renderPane();
+    }
+}
+
+// ---- Songs: by number, by title, or by a line of the lyrics --------------------
+
+const SONGS_SHOWN = 60;
+
+function songMatches(query) {
+    const v = view.songs;
+    const q = fold(query);
+    if (!q) return v.all.slice(0, SONGS_SHOWN);
+    // A number first: the hymn number is how a song is called from the front.
+    if (/^\d+$/.test(q)) {
+        const exact = v.all.filter(s => String(s.song_number ?? '') === q);
+        const starts = v.all.filter(s => String(s.song_number ?? '').startsWith(q) && String(s.song_number) !== q);
+        return [...exact, ...starts].slice(0, SONGS_SHOWN);
+    }
+    const starts = [], holds = [];
+    for (const song of v.all) {
+        const title = song._fold ?? (song._fold = fold(song.title));
+        if (title.startsWith(q)) starts.push(song);
+        else if (title.includes(q)) holds.push(song);
+    }
+    return [...starts, ...holds].slice(0, SONGS_SHOWN);
+}
+
+const songRow = (song, sel) => row({
+    lead: song.song_number != null ? `#${song.song_number}` : '', title: song.title,
+    sub: [song.author, song.verse_count === 1 ? '1 verse' : `${song.verse_count} verses`].filter(Boolean).join(' · '),
+    key: song.musical_key || '', sel, data: { song: song.id },
+});
+
+const searchLyrics = debounced(async (query) => {
+    const v = view.songs;
+    if (fold(query).length < 3 || /^\d+$/.test(fold(query))) { v.lyrics = []; v.lyricsFor = query; return; }
+    try {
+        const found = await api(`/songs/search?q=${encodeURIComponent(query)}`);
+        if (view.songs.query !== query) return;      // typed on since
+        v.lyrics = found;
+        v.lyricsFor = query;
+        if (tab === 'songs' && !v.song) drawSongs(false);
+    } catch (e) { /* the titles are still there */ }
+}, 300);
+
+async function drawSongs(fresh) {
+    const v = view.songs;
+    if (v.song) {
+        if (fresh) head(`<button class="btn" type="button" data-act="back">Back</button>
+            <div class="pane-title">${esc((v.song.song_number != null ? `#${v.song.song_number} ` : '') + v.song.title)}</div>`);
+        list(v.song.verses.map((verse, index) => row({
+            lead: shortLabel(verse.label), text: esc(verse.text), sel: !!chosen && index === v.verse, data: { verse: index },
+        })).join(''));
+        return;
+    }
+    if (fresh) {
+        head(`<input class="search" id="songSearch" type="search" inputmode="search" autocomplete="off" autocapitalize="off"
+                     spellcheck="false" placeholder="Number, title or a line" aria-label="Find a song">`);
+        $('songSearch').value = v.query;
+        $('songSearch').addEventListener('input', (e) => {
+            v.query = e.target.value;
+            choose();
+            searchLyrics(v.query);
+            drawSongs(false);
+        });
+    }
+    // The list is read once, and again when the tab is come back to later:
+    // songs are added on the computer, not here.
+    if (!v.all || (fresh && Date.now() - v.loadedAt > 60000)) {
+        if (!v.all) loading();
+        try {
+            v.all = await api('/songs?sort=number');
+            v.loadedAt = Date.now();
+        } catch (e) { if (!v.all) return failed(); }
+        if (tab !== 'songs' || v.song) return;
+    }
+    const titles = songMatches(v.query);
+    const seen = new Set(titles.map(s => s.id));
+    const lines = v.lyricsFor === v.query ? v.lyrics.filter(s => !seen.has(s.id)).slice(0, 30) : [];
+    const chosenId = chosen?.action.action === 'song' ? chosen.action.id : null;
+    list((titles.map(s => songRow(s, s.id === chosenId)).join('')
+        + (lines.length ? `<div class="section">In the words</div>` + lines.map(s => songRow(s, s.id === chosenId)).join('') : ''))
+        || '<div class="empty">No song by that number or title.</div>');
+}
+
+async function songsTap(e) {
+    const v = view.songs;
+    if (e.target.closest('[data-act="back"]')) {
+        v.song = null;
+        choose();
+        return renderPane(true);
+    }
+    const verse = e.target.closest('[data-verse]');
+    if (verse && v.song) {
+        v.verse = Number(verse.dataset.verse);
+        chooseSong();
+        return renderPane();
+    }
+    const picked = e.target.closest('[data-song]');
+    if (picked) {
+        loading();
+        try { v.song = await api(`/songs/${Number(picked.dataset.song)}`); } catch (err) { return failed(); }
+        v.verse = 0;
+        chooseSong();
+        renderPane(true);
+    }
+}
+
+function chooseSong() {
+    const v = view.songs;
+    const number = v.song.song_number != null ? `#${v.song.song_number} ` : '';
+    const from = v.song.verses[v.verse]?.label || 'the start';
+    choose(number + v.song.title, `From ${from}`, { action: 'song', id: v.song.id, verse: v.verse });
+}
+
+// ---- Bible: a reference typed, a word searched for, or book and chapter --------
+
+const looksLikeReference = (q) => /\d/.test(q) && /[a-z]/i.test(q);
+
+const searchBible = debounced(async (query) => {
+    const v = view.bible;
+    if (looksLikeReference(query) || query.trim().length < 3) { v.hits = null; return; }
+    try {
+        const hits = await api(`/bible/search?q=${encodeURIComponent(query)}&limit=40`);
+        if (view.bible.query !== query) return;
+        v.hits = hits;
+        if (tab === 'bible' && !v.book) drawBible(false);
+    } catch (e) { /* the books are still there */ }
+}, 300);
+
+const plain = (text) => String(text).replace(/\[([^\]]+)\]/g, '$1');
+
+async function drawBible(fresh) {
+    const v = view.bible;
+    if (!v.books) {
+        loading();
+        try { v.books = await api('/bible/books'); } catch (e) { return failed(); }
+        if (tab !== 'bible') return;
+        fresh = true;
+    }
+    if (v.book && v.chapter != null) {
+        if (fresh) head(`<button class="btn" type="button" data-act="chapters">Back</button>
+            <div class="pane-title">${esc(v.book.name)} ${v.chapter}</div>`);
+        if (!v.verses) {
+            loading();
+            const [book, chapter] = [v.book, v.chapter];
+            try { v.verses = await api(`/bible/${encodeURIComponent(book.code)}/${chapter}`); } catch (e) { return failed(); }
+            if (tab !== 'bible' || v.book !== book || v.chapter !== chapter) return;
+        }
+        const at = chosen?.action.action === 'bible' && chosen.action.book === v.book.code
+            && chosen.action.chapter === v.chapter ? chosen.action.verse : null;
+        list(v.verses.map(verse => row({
+            lead: verse.verse, text: esc(plain(verse.text)), sel: verse.verse === at, data: { bverse: verse.verse },
+        })).join(''));
+        return;
+    }
+    if (v.book) {
+        if (fresh) head(`<button class="btn" type="button" data-act="books">Back</button><div class="pane-title">${esc(v.book.name)}</div>`);
+        list(`<div class="grid numbers">${Array.from({ length: v.book.chapters }, (_, i) =>
+            `<button class="cell" type="button" data-chapter="${i + 1}">${i + 1}</button>`).join('')}</div>`);
+        return;
+    }
+    if (fresh) {
+        head(`<input class="search" id="bibleSearch" type="search" inputmode="search" autocomplete="off" autocapitalize="off"
+                     spellcheck="false" placeholder="John 3:16, or a word" aria-label="Find a passage">`);
+        $('bibleSearch').value = v.query;
+        $('bibleSearch').addEventListener('input', (e) => {
+            v.query = e.target.value;
+            // What is typed as a reference is taken to HymnBeam as it stands:
+            // it knows the books and their abbreviations ("ps 23", "1 cor 13:4").
+            const typed = v.query.trim();
+            if (looksLikeReference(typed)) choose(typed, 'As typed', { action: 'bible', ref: typed });
+            else choose();
+            searchBible(v.query);
+            drawBible(false);
+        });
+        $('bibleSearch').addEventListener('keydown', (e) => { if (e.key === 'Enter') e.target.blur(); });
+    }
+    const q = fold(v.query);
+    if (v.hits && v.hits.length && !looksLikeReference(v.query) && v.query.trim().length >= 3) {
+        const sel = chosen?.action.action === 'bible' ? chosen.action : null;
+        list(v.hits.map(hit => row({
+            title: hit.reference, text: esc(plain(hit.text)),
+            sel: !!sel && sel.book === hit.book && sel.chapter === hit.chapter && sel.verse === hit.verse,
+            data: { hbook: hit.book, hchapter: hit.chapter, hverse: hit.verse },
+        })).join(''));
+        return;
+    }
+    // The books, narrowed by what is typed before any number ("joh" of "joh 3").
+    const name = fold(v.query.replace(/[\d:.\-\s]+$/, ''));
+    const books = v.books.filter(b => !name || fold(b.name).includes(name));
+    const oldT = books.filter(b => b.code.endsWith('O')), newT = books.filter(b => b.code.endsWith('N'));
+    const grid = (bs) => `<div class="grid">${bs.map(b =>
+        `<button class="cell" type="button" data-book="${esc(b.code)}">${esc(b.name)}</button>`).join('')}</div>`;
+    list((oldT.length ? `<div class="section">Old Testament</div>${grid(oldT)}` : '')
+        + (newT.length ? `<div class="section">New Testament</div>${grid(newT)}` : '')
+        || `<div class="empty">${q ? 'No book or verse by that.' : ''}</div>`);
+}
+
+function bibleTap(e) {
+    const v = view.bible;
+    const actBtn = e.target.closest('[data-act]');
+    if (actBtn) {
+        if (actBtn.dataset.act === 'chapters') { v.chapter = null; v.verses = null; }
+        else { v.book = null; v.chapter = null; v.verses = null; }
+        choose();
+        return renderPane(true);
+    }
+    const book = e.target.closest('[data-book]');
+    if (book) {
+        v.book = v.books.find(b => b.code === book.dataset.book) || null;
+        v.chapter = v.book && v.book.chapters === 1 ? 1 : null;
+        v.verses = null;
+        choose();
+        return renderPane(true);
+    }
+    const chapter = e.target.closest('[data-chapter]');
+    if (chapter) {
+        v.chapter = Number(chapter.dataset.chapter);
+        v.verses = null;
+        return renderPane(true);
+    }
+    const verse = e.target.closest('[data-bverse]');
+    if (verse && v.book) {
+        const n = Number(verse.dataset.bverse);
+        choose(`${v.book.name} ${v.chapter}:${n}`, 'Scripture', { action: 'bible', book: v.book.code, chapter: v.chapter, verse: n });
+        return renderPane();
+    }
+    const hit = e.target.closest('[data-hbook]');
+    if (hit) {
+        const found = v.hits.find(h => h.book === hit.dataset.hbook && h.chapter === Number(hit.dataset.hchapter)
+            && h.verse === Number(hit.dataset.hverse));
+        if (!found) return;
+        choose(found.reference, 'Scripture', { action: 'bible', book: found.book, chapter: found.chapter, verse: found.verse });
+        renderPane();
+    }
+}
+
+// ---- The message library: by title, date or code, or by a phrase ---------------
+
+const MESSAGES_SHOWN = 25;
+
+const searchMessages = debounced(async (query) => {
+    const v = view.messages;
+    if (query.trim().length < 3) { v.hits = null; v.hitsFor = query; return; }
+    try {
+        const hits = await api(`/messages/search?q=${encodeURIComponent(query)}&limit=30`);
+        if (view.messages.query !== query) return;
+        v.hits = hits;
+        v.hitsFor = query;
+        if (tab === 'messages' && !v.work) drawMessages(false);
+    } catch (e) { /* the titles are still there */ }
+}, 350);
+
+const workSub = (w) => w.kind === 'book'
+    ? [w.collection, w.chapter ? `Chapter ${w.chapter}` : ''].filter(Boolean).join(' · ')
+    : [w.code, w.location].filter(Boolean).join(' · ');
+
+// The search marks the words it matched with two private-use characters.
+const snippet = (text) => esc(text).replace(//g, '<mark>').replace(//g, '</mark>');
+
+async function drawMessages(fresh) {
+    const v = view.messages;
+    if (v.work) {
+        if (fresh) head(`<button class="btn" type="button" data-act="back">Back</button><div class="pane-title">${esc(v.work.title)}</div>`);
+        if (!v.paragraphs) {
+            loading();
+            const work = v.work;
+            try { v.paragraphs = (await api(`/messages/${encodeURIComponent(work.code)}`)).paragraphs || []; } catch (e) { return failed(); }
+            if (tab !== 'messages' || v.work !== work) return;
+        }
+        const at = chosen?.action.action === 'message' && chosen.action.code === v.work.code ? chosen.action.paragraph : null;
+        list(v.paragraphs.map(p => row({
+            lead: p.number ?? '', text: esc(p.text), sel: p.id === at, data: { paragraph: p.id },
+        })).join('') || '<div class="empty">This one is empty.</div>');
+        if (fresh && at != null) $('list').querySelector('.row.sel')?.scrollIntoView({ block: 'center' });
+        return;
+    }
+    if (fresh) {
+        head(`<input class="search" id="messageSearch" type="search" inputmode="search" autocomplete="off" autocapitalize="off"
+                     spellcheck="false" placeholder="Title, date code or a phrase" aria-label="Find a message">`);
+        $('messageSearch').value = v.query;
+        $('messageSearch').addEventListener('input', (e) => {
+            v.query = e.target.value;
+            choose();
+            searchMessages(v.query);
+            drawMessages(false);
+        });
+    }
+    if (!v.works) {
+        loading();
+        try { v.works = await api('/messages'); } catch (e) { return failed(); }
+        if (tab !== 'messages' || v.work) return;
+    }
+    const q = fold(v.query);
+    const titled = (q ? v.works.filter(w => fold(w.title).includes(q) || fold(w.code).includes(q)) : v.works).slice(0, MESSAGES_SHOWN);
+    const hits = v.hitsFor === v.query && v.hits ? v.hits : [];
+    list((titled.length ? (q ? '<div class="section">By title or code</div>' : '') + titled.map(w => row({
+            title: w.title, sub: workSub(w), data: { work: w.code },
+        })).join('') : '')
+        + (hits.length ? '<div class="section">In the text</div>' + hits.map(h => row({
+            title: h.title, sub: [h.number != null ? `¶${h.number}` : '', h.code].filter(Boolean).join(' · '),
+            text: snippet(h.snippet), data: { hit: h.paragraph_id, code: h.code },
+        })).join('') : '')
+        || '<div class="empty">Nothing by that title, code or phrase.</div>');
+}
+
+function messagesTap(e) {
+    const v = view.messages;
+    if (e.target.closest('[data-act="back"]')) {
+        v.work = null;
+        v.paragraphs = null;
+        choose();
+        return renderPane(true);
+    }
+    const paragraph = e.target.closest('[data-paragraph]');
+    if (paragraph && v.work) {
+        const id = Number(paragraph.dataset.paragraph);
+        const p = v.paragraphs.find(x => x.id === id);
+        choose(v.work.title, p?.number != null ? `From ¶${p.number}` : 'From here', { action: 'message', code: v.work.code, paragraph: id });
+        return renderPane();
+    }
+    // A title opens the message to read and choose from; a phrase found opens
+    // it at that paragraph, already chosen.
+    const work = e.target.closest('[data-work]');
+    const hit = e.target.closest('[data-hit]');
+    const code = work?.dataset.work ?? hit?.dataset.code;
+    if (code == null) return;
+    v.work = v.works.find(w => w.code === code) || { code, title: code };
+    v.paragraphs = null;
+    if (hit) {
+        const found = v.hits.find(h => h.paragraph_id === Number(hit.dataset.hit));
+        choose(v.work.title, found?.number != null ? `From ¶${found.number}` : 'From here',
+            { action: 'message', code, paragraph: Number(hit.dataset.hit) });
+    } else {
+        choose();
+    }
+    renderPane(true);
+}
+
+const TAPS = { service: serviceTap, songs: songsTap, bible: bibleTap, messages: messagesTap };
+for (const id of ['paneHead', 'list']) {
+    $(id).addEventListener('click', (e) => { if (!e.target.closest('input')) TAPS[tab](e); });
+}
+
+// ---- Start --------------------------------------------------------------------
+
+function start() {
+    $('pairView').hidden = true;
+    $('appView').hidden = false;
+    version = null;
+    renderNow();
+    renderPane(true);
+    watchState();
+}
+
+(async () => {
+    // The QR code in HymnBeam's settings carries the PIN after the #, which a
+    // browser keeps to itself: pair with it, and take it out of the address.
+    const fromCode = /[#&]pin=(\d{6})\b/.exec(location.hash);
+    if (fromCode) {
+        history.replaceState(null, '', location.pathname + location.search);
+        if (await pairWith(fromCode[1])) return;
+    }
+    if (token) start();
+    else showPairing($('pairError').textContent);
+})();
+</script>
+</body>
+</html>

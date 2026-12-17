@@ -120,6 +120,7 @@ function mergeSettings(saved) {
         if (saved.layout) Object.assign(out.layout, saved.layout);
         if (saved.transition) Object.assign(out.transition, saved.transition);
         if (saved.logo) Object.assign(out.logo, saved.logo);
+        if (saved.remote && typeof saved.remote === 'object') out.remote.enabled = saved.remote.enabled === true;
         if (saved.bible && typeof saved.bible === 'object') {
             const sb = saved.bible;
             out.bible.separate = !!sb.separate;
@@ -641,10 +642,13 @@ function initSettingsDialog() {
             tab.classList.add('active');
             document.querySelector(`.settings-panel[data-panel="${tab.dataset.tab}"]`).classList.add('active');
             const isLibrary = tab.dataset.tab === 'library';
-            document.querySelector('.settings-body').classList.toggle('library-mode', isLibrary);
-            // The Songs/Bible target only applies to the display tabs.
-            elements.settingsTargetRow.classList.toggle('hidden', isLibrary);
+            const isRemote = tab.dataset.tab === 'remote';
+            // Neither the preview nor the Songs/Bible target applies to the
+            // tabs that are not about the display.
+            document.querySelector('.settings-body').classList.toggle('library-mode', isLibrary || isRemote);
+            elements.settingsTargetRow.classList.toggle('hidden', isLibrary || isRemote);
             if (isLibrary) refreshLibraryPanel();
+            if (isRemote) refreshRemotePanel();
         });
     });
 
@@ -844,7 +848,11 @@ function initSettingsDialog() {
     });
 
     elements.settingsResetBtn.addEventListener('click', () => {
+        // The display goes back to its defaults; whether the remote is on is
+        // not a display setting, and stays as it is.
+        const remote = state.settings.remote;
         state.settings = mergeSettings(null);
+        state.settings.remote = remote;
         settingsTarget = 'song';
         syncSettingsForm();
         onSettingsChanged();

@@ -244,6 +244,8 @@ function toggleLogo() {
 function syncScreenStateButtons() {
     elements.blankBtn.classList.toggle('active', state.isBlank);
     elements.logoBtn.classList.toggle('active', state.showLogo);
+    elements.blankBtn.setAttribute('aria-pressed', String(state.isBlank));
+    elements.logoBtn.setAttribute('aria-pressed', String(state.showLogo));
 }
 
 // Logo is an independent overlay, sent on its own channel so it works with no
@@ -373,6 +375,28 @@ function renderAlertRecents() {
     const recents = loadAlertRecents();
     elements.alertRecents.innerHTML = recents
         .map(t => `<option value="${t.replace(/"/g, '&quot;')}"></option>`).join('');
+}
+
+
+// Step whatever is on screen on (1) or back (-1): a message rolls a few lines
+// (`screen`: a screenful; `repeat`: the key is held), scripture goes to the
+// next or previous verse of its chapter, and otherwise the song goes to its
+// next or previous verse. The arrow keys and the remote control both come here.
+function stepLive(direction, { screen = false, repeat = false } = {}) {
+    if (stepLiveMessage(direction, { screen, repeat })) return;
+    if (stepLiveBible(direction)) return;
+    navigateVerse(direction);
+}
+
+
+// 1–9 and 0: go to a verse by its number (`index` counts from 0), of whatever
+// is on screen. Scripture goes to that verse of its chapter, and otherwise the
+// song to that verse. A message has no verses to go to, and stays as it is: a
+// stray digit must not take it off the screen for the song open behind it.
+function jumpLive(index) {
+    if (state.liveSlide?.kind === 'message') return;
+    if (goToLiveBibleVerse(index + 1)) return;
+    jumpToVerse(index);
 }
 
 

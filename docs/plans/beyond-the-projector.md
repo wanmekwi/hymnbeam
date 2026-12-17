@@ -8,6 +8,14 @@ Recommended order: 4 (PDF) → 3 (translations) → 1 (remote) → 2 (livestream
 
 ## 1. Remote control from a phone / tablet
 
+> **Built.** See "Remote control" in the README, `src-tauri/src/remote.rs`, `frontend/js/remote.js` and
+> `frontend/remote.html`. It differs from the sketch below in four ways: it is sized for a tablet held by the
+> worship leader or preacher, and can find and project songs, scripture and sermons, not only step through
+> the open collection; the page waits on the state with a long poll rather than polling every second or
+> two; its actions call `stepLive` and the other functions the keyboard uses, not `navigateVerse` alone
+> (which would put the song back over scripture or a sermon); and the PIN rides in the QR code, so scanning
+> it pairs the device. The opt-in server and its token check are there for feature 2 to reuse.
+
 **Goal**: next/previous verse, song selection from the active collection, and blank/logo toggles from a browser on the same LAN.
 
 **The architectural catch**: the axum router currently rides Tauri's custom URI scheme — there is deliberately **no TCP listener**. Remote control requires opening a real port. Treat this as opt-in and security-relevant.

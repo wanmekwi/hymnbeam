@@ -66,6 +66,7 @@ Windows installers ship with releases from **v0.1.5** onwards.
 - **Order of service** — build a collection from songs, Bible passages, logo slides and, with a message library installed, prepared quotes (a place in a message, with its highlights, added from the reader) in one ordered list, then drive the whole service through it with a single keystroke.
 - **Next-slide preview** — the operator always sees what the next advance will project, alongside what's on screen now.
 - **Logo / holding slide** — show the church logo (or a plain themed slide) for pre-service and transitions, separate from blanking.
+- **Remote control** — the worship leader or preacher can drive the screen from a tablet or phone on the same network: next and back, blank and logo, the order of service, and finding a song, a passage or a sermon to project. Off until turned on in Settings (see [Remote control](#remote-control)).
 - **Announcement banner** — flash a one-line alert (e.g. a nursery call) over whatever is projected, with optional auto-clear.
 - **Full-text search** — search songs by title, author, or lyrics; search the entire KJV by keyword.
 - **Song import / export** — JSON, CSV, and plain-text formats. Imports can add to the current library or replace it entirely (with confirmation).
@@ -73,6 +74,37 @@ Windows installers ship with releases from **v0.1.5** onwards.
 - **Portable library** — single SQLite database in `~/Library/Application Support/HymnBeam/`.
 - **Data protection** — automatic daily backups (plus before any library replace or restore) with one-click restore; deleted songs recoverable for 30 days with instant undo; duplicate-song finder. All under Settings → Library.
 - **Keyboard-first** — every action reachable without a mouse (see shortcuts below).
+
+---
+
+## Remote control
+
+For whoever is leading from the front. A tablet or phone shows what is on screen now and what comes next, and can:
+
+- step on and back through whatever is on screen (a song's verses, a chapter's verses, a sermon's text);
+- blank the screen or show the logo;
+- go to any place in the song on screen, or any item of the order of service;
+- find a song by its number, its title or a line of it, a passage by reference or by a word, or a sermon by title or phrase, and project it.
+
+Next, Back, Blank and Logo act at one tap. Anything found in a list is first *chosen*, and goes on screen only when **Project** is tapped, so a finger resting on a list never changes what the room is looking at.
+
+**To use it**
+
+1. On the computer: **Settings → Remote**, and turn on *Remote control from a tablet or phone*. The first time, the computer may ask whether HymnBeam may accept incoming connections: allow it.
+2. On the tablet: point the camera at the QR code, or open the address shown in a browser and type the six-digit PIN.
+3. Add the page to the tablet's Home Screen if you like, and set the tablet not to lock itself during the service (a page served this way cannot keep the screen awake).
+
+A green dot on the Settings button shows that the remote is on. It stays on across restarts until you turn it off.
+
+**What it needs, and what it allows**
+
+- The tablet and the computer must be on the **same network**, and that network must let its devices talk to each other. Many guest Wi-Fi networks do not; use the church's own network or the computer's hotspot. Some phone hotspots give the computer no address a tablet can reach (they are IPv6 only): Settings → Remote says so in place of the code, and shows the code once the computer is on another network.
+- While it is on, HymnBeam listens on port 8790 (the next few are tried if that one is taken). While it is off, which is how it starts, nothing on the network can reach HymnBeam.
+- A device must be paired with the PIN before it can read or do anything. Five wrong PINs lock pairing for a minute. Turning the remote off, or quitting HymnBeam, forgets every paired device and makes a new PIN.
+- A paired device can read the library and put things on screen. It **cannot** add, edit or delete songs or collections, change settings, or reach backups, import or export: those routes are not served over the network at all.
+- The connection is plain HTTP, as on any local web page: use it on a network you trust, not on public Wi-Fi.
+
+The computer stays in charge. Everything the tablet asks for is carried out in the operator window, by the same code the keyboard uses, so the operator always sees what the tablet did and can override it.
 
 ---
 
@@ -91,16 +123,17 @@ without leaving the app. On Windows, `⌘` below is `Ctrl`.
 
 | Key | Action |
 |-----|--------|
-| `→` / `←` | Next / previous verse, or roll a message on screen three lines (hold to keep it rolling) |
+| `→` / `←` | Next / previous verse of the song or scripture on screen, or roll a message on screen three lines (hold to keep it rolling) |
 | `↓` / `↑` | Roll a message on screen a line (hold to keep it rolling); otherwise move the highlight in the reader |
 | `⇧↓` / `⇧↑` | Roll a message on screen a screen at a time (`⇧→` / `⇧←` do too) |
 | Mouse wheel / trackpad | Roll a message on screen like a page: over the reader, the preview or the projector window. With `⌥` held over the reader, scroll the reader alone |
 | `Enter` | Project the highlighted paragraph |
 | `⌘F` | Find in the open message: `↓` / `↑` choose a result, `Enter` goes to it, and `Enter` again projects it |
-| `1`–`9` | Jump to verse 1–9 |
+| `1`–`9` | Jump to verse 1–9 of the song or scripture on screen |
 | `0` | Jump to verse 10 |
 | `PgDn` / `PgUp` | Next / previous item in the open collection |
 | `.` / `,` | Same, without reaching for the page keys |
+| Drag an item | In the open collection: move it to another place in the order. `Escape` puts it back |
 | `Space` | Blank / unblank screen |
 | `L` | Show / hide logo slide |
 | Drag across words | In the reader, on the message on screen: highlight those words on the projector. Click a highlight to take it off |
@@ -194,7 +227,7 @@ cargo install tauri-cli
 cargo tauri dev
 ```
 
-The backend is an `axum` router mounted on a Tauri custom protocol (`axum://localhost`, or `http://axum.localhost` on Windows) — there is no TCP port and no separate backend process.
+The backend is an `axum` router mounted on a Tauri custom protocol (`axum://localhost`, or `http://axum.localhost` on Windows) — there is no TCP port and no separate backend process. The one exception is the opt-in remote control (`src-tauri/src/remote.rs`): while it is turned on, a second, much smaller router is served on the local network.
 
 ### Tests
 
@@ -204,7 +237,7 @@ npm test             # frontend: boots the real operator UI against a fake backe
 cd src-tauri && cargo test   # backend
 ```
 
-The frontend tests (`tests/`) load `frontend/index.html` and its scripts unmodified, press keys the way an operator does, and assert on what would have been sent to the projector. Both suites run on every push and pull request, and a release tag only builds installers once they pass.
+The frontend tests (`tests/`) load `frontend/index.html` and its scripts unmodified, press keys the way an operator does, and assert on what would have been sent to the projector. The remote control is tested in three parts: its server in `src-tauri/src/remote.rs`, the operator window's side in `tests/remote.test.js`, and the tablet's page in `tests/remote-page.test.js`. Both suites run on every push and pull request, and a release tag only builds installers once they pass.
 
 Song library and uploaded backgrounds are stored in `~/Library/Application Support/HymnBeam/`.
 
@@ -225,10 +258,12 @@ hymnbeam/
 │   ├── src/settings.rs   # Display settings (single-row JSON blob)
 │   ├── src/backgrounds.rs# Background image upload + serving
 │   ├── src/bible.rs      # KJV Bible lookup + FTS5 search
+│   ├── src/remote.rs     # Opt-in remote control: pairing + a narrow LAN server
 │   └── tauri.conf.json   # Bundle config
 ├── frontend/             # Web UI loaded by the Tauri webview
 │   ├── index.html        # Operator window
 │   ├── projector.html    # Projector display
+│   ├── remote.html       # Remote-control page, served to a tablet or phone
 │   ├── css/              # Stylesheets
 │   ├── js/               # Application logic, one plain script per area
 │   ├── fonts/            # Bundled WOFF2 fonts (SIL OFL)

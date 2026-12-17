@@ -712,6 +712,27 @@ pub fn create_router() -> Router {
         .route("/messages/{code}", get(handle_message))
 }
 
+// What the remote control may read (see remote.rs): the song list, search and
+// a song's verses, the collections, scripture and the message library. These
+// are the same handlers as above, and only their GETs: nothing here can change
+// the library, the settings or the backups. Keep it that way: this is the one
+// part of the API that is ever served over the network.
+pub fn read_only_router<S: Clone + Send + Sync + 'static>() -> Router<S> {
+    Router::new()
+        .route("/songs", get(list_songs))
+        .route("/songs/search", get(search))
+        .route("/songs/{song_id}", get(get_song_by_id))
+        .route("/collections", get(list_collections))
+        .route("/collections/{collection_id}", get(get_collection_by_id))
+        .route("/bible/books", get(handle_bible_books))
+        .route("/bible/search", get(handle_bible_search))
+        .route("/bible/{book}/{chapter}", get(handle_bible_chapter))
+        .route("/messages", get(handle_messages_catalogue))
+        .route("/messages/status", get(handle_messages_status))
+        .route("/messages/search", get(handle_messages_search))
+        .route("/messages/{code}", get(handle_message))
+}
+
 #[cfg(test)]
 mod tests {
     use super::create_router;

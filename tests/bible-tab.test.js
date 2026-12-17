@@ -179,6 +179,86 @@ test('returning to a song after scripture puts the song back on screen', async (
     assert.equal(app.$('#bibleDisplay').hidden, true);
 });
 
+// → and ← step the scripture on screen through its chapter. They used to step
+// the song open behind it, which put the song back on screen over the reading.
+test('the arrows step the verse on screen, not the song open behind it', async () => {
+    await openBible();
+    await app.click('#libraryTabBtn');
+    await app.openSong(amazingGrace.id);
+    await app.click('#bibleTabBtn');
+    await openChapter('43N', 3);
+    await app.click('#bibleVerseGrid .verse-card[data-verse="16"]');
+
+    await app.press('ArrowRight');
+    assert.equal(app.onScreen().isBible, true);
+    assert.equal(app.onScreen().title, 'John 3:17');
+    assert.equal(app.onScreen().label, '3:17');
+    assert.equal(app.onScreen().text, 'John three verse 17');
+    assert.equal(app.state('navPosition'), 0, 'the song has not moved');
+    assert.equal(app.$('#bibleDisplay').hidden, false, 'still in the Bible view');
+    assert.equal(app.$('#bibleVerseGrid .verse-card.active').dataset.verse, '17');
+    assert.equal(app.$('#bibleDisplayTitle').textContent, 'John 3:17');
+
+    await app.press('ArrowLeft');
+    await app.press('ArrowLeft');
+    assert.equal(app.onScreen().title, 'John 3:15');
+    assert.equal(app.$('#bibleVerseGrid .verse-card.active').dataset.verse, '15');
+});
+
+test('the arrows stop at the ends of the chapter', async () => {
+    await openBible();
+    await openChapter('19O', 23);        // two verses in the fixture
+    await app.click('#bibleVerseGrid .verse-card[data-verse="1"]');
+    await app.press('ArrowLeft');
+    assert.equal(app.onScreen().title, 'Psalms 23:1');
+    await app.press('ArrowRight');
+    assert.equal(app.onScreen().title, 'Psalms 23:2');
+    const sent = app.projected().length;
+    await app.press('ArrowRight');
+    assert.equal(app.onScreen().title, 'Psalms 23:2');
+    assert.equal(app.projected().length, sent, 'nothing more was sent');
+});
+
+// The digit keys likewise: a verse of the chapter on screen, not of the song.
+test('the digits go to that verse of the chapter on screen, not of the song behind it', async () => {
+    await openBible();
+    await app.click('#libraryTabBtn');
+    await app.openSong(amazingGrace.id);
+    await app.click('#bibleTabBtn');
+    await openChapter('43N', 3);
+    await app.click('#bibleVerseGrid .verse-card[data-verse="16"]');
+
+    await app.press('3');
+    assert.equal(app.onScreen().isBible, true);
+    assert.equal(app.onScreen().title, 'John 3:3');
+    assert.equal(app.onScreen().text, 'John three verse 3');
+    assert.equal(app.$('#bibleVerseGrid .verse-card.active').dataset.verse, '3');
+    await app.press('0');
+    assert.equal(app.onScreen().title, 'John 3:10');
+    assert.equal(app.state('navPosition'), 0, 'the song has not moved');
+
+    // A verse the chapter does not have: the reading stays as it is.
+    await openChapter('19O', 23);        // two verses in the fixture
+    await app.click('#bibleVerseGrid .verse-card[data-verse="1"]');
+    const sent = app.projected().length;
+    await app.press('5');
+    assert.equal(app.onScreen().title, 'Psalms 23:1');
+    assert.equal(app.projected().length, sent);
+    assert.equal(app.state('navPosition'), 0);
+});
+
+test('stepping a blanked verse leaves the screen blank, on the new verse', async () => {
+    await openBible();
+    await openChapter('43N', 3);
+    await app.click('#bibleVerseGrid .verse-card[data-verse="16"]');
+    await app.press(' ');
+    await app.press('ArrowRight');
+    assert.equal(app.onScreen().isBlank, true);
+    await app.press(' ');
+    assert.equal(app.onScreen().isBlank, false);
+    assert.equal(app.onScreen().title, 'John 3:17');
+});
+
 // Blank, logo and reopening the projector re-send whatever is live. While a
 // verse is live that is the verse, not the song that was open before it.
 const blankBtnOn = () => app.$('#blankBtn').classList.contains('active');

@@ -288,14 +288,14 @@ function initEventListeners() {
         if (getOpenModal()) return;
 
         switch (e.key) {
-            // The arrows step whatever is on screen: a message on screen moves on
-            // or back a few lines (with Shift, a screen), otherwise the song
-            // steps to its next or previous verse.
+            // The arrows step whatever is on screen (see stepLive): a message
+            // moves on or back a few lines (with Shift, a screen), scripture
+            // to the next or previous verse, a song to its next or previous verse.
             case 'ArrowRight':
-                if (!stepLiveMessage(1, { screen: e.shiftKey, repeat: e.repeat })) navigateVerse(1);
+                stepLive(1, { screen: e.shiftKey, repeat: e.repeat });
                 break;
             case 'ArrowLeft':
-                if (!stepLiveMessage(-1, { screen: e.shiftKey, repeat: e.repeat })) navigateVerse(-1);
+                stepLive(-1, { screen: e.shiftKey, repeat: e.repeat });
                 break;
             // A message on screen rolls a line on or back (with Shift, a screen).
             // If the reader's highlight is on something else, they move the
@@ -334,11 +334,11 @@ function initEventListeners() {
                 break;
             case '1': case '2': case '3': case '4': case '5':
             case '6': case '7': case '8': case '9':
-                jumpToVerse(parseInt(e.key) - 1);
+                jumpLive(parseInt(e.key) - 1);
                 break;
             case '0':
                 // 0 jumps to the 10th verse, matching the common tab-switcher convention.
-                jumpToVerse(9);
+                jumpLive(9);
                 break;
             case 'p':
             case 'P':
@@ -485,6 +485,7 @@ function initEventListeners() {
         if (item) openCollectionDetail(parseInt(item.dataset.id));
     });
 
+    initCollectionOrder();
     document.getElementById('collectionSongItems').addEventListener('click', (e) => {
         const upBtn = e.target.closest('.collection-song-btn.up');
         if (upBtn) { e.stopPropagation(); moveCollectionSong(parseInt(upBtn.dataset.entryId), -1); return; }
@@ -626,6 +627,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     initBibleListeners();
     initMessageListeners();
     initSettingsDialog();
+    initRemote();
     initMenuEvents();
     initPreviewLayout();
 
@@ -650,6 +652,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
 
     await loadSettings();
+    resumeRemote();
     openLibraryTab();
     fetchSongs();
     fetchCollections();

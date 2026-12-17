@@ -127,6 +127,14 @@ test('scripture sent straight after a song is what ends up on screen', async () 
     assert.equal(p.projectorHas('bible-mode'), true);
 });
 
+test('the reference follows another verse of the same chapter', async () => {
+    p = await bootProjector({ settings: cut });
+    await p.send('update-lyrics', verse());
+    assert.equal(el('titleColTitle').textContent, 'Psalms 23:1');
+    await p.send('update-lyrics', verse({ text: 'He maketh me to lie down', label: '23:2', title: 'Psalms 23:2' }));
+    assert.equal(el('titleColTitle').textContent, 'Psalms 23:2');
+});
+
 test('scripture shows the reference alone, with supplied words in italics', async () => {
     p = await bootProjector({ settings: cut });
     await p.send('update-lyrics', verse());

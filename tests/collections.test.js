@@ -84,6 +84,22 @@ test('arrow keys still move within the song an entry loaded', async () => {
     assert.equal(app.state('collectionPosition'), 0);
 });
 
+test('arrow keys step a reading through its chapter, and leave the song behind it alone', async () => {
+    await openService();
+    await next();
+    await next();
+    assert.equal(app.onScreen().title, 'John 3:16');
+    await app.press('ArrowRight');
+    assert.equal(app.onScreen().isBible, true);
+    assert.equal(app.onScreen().title, 'John 3:17');
+    assert.equal(app.onScreen().text, 'John three verse 17');
+    assert.notEqual(app.onScreen().songId, app.projected().at(-2).songId, 'a new slide to the projector, so its title moves');
+    assert.equal(app.state('navPosition'), 0, 'the song before it has not moved');
+    assert.equal(app.state('collectionPosition'), 1, 'still on the reading');
+    await app.press('ArrowLeft');
+    assert.equal(app.onScreen().title, 'John 3:16');
+});
+
 test('blanking a reading in the service and unblanking brings back the reading', async () => {
     await openService();
     await next();
