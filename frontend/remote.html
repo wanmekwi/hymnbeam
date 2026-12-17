@@ -44,7 +44,11 @@
     --line: rgba(255, 255, 255, 0.08);
     --warn: #e5484d;
     --radius: 12px;
+    /* A hundredth of the height that is showing. On a phone the browser's bars
+       come and go, and 1vh is measured as if they were gone. */
+    --h: 1vh;
 }
+@supports (height: 1dvh) { :root { --h: 1dvh; } }
 
 * { box-sizing: border-box; margin: 0; padding: 0; }
 
@@ -221,7 +225,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 .next-label { font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
 .next-text { margin-top: 2px; font-size: clamp(14px, 1.5vw, 18px); color: var(--soft); white-space: pre-line; }
 
-.chips { display: flex; gap: 6px; overflow-x: auto; -webkit-overflow-scrolling: touch; padding-bottom: 2px; scrollbar-width: none; }
+.chips { flex-shrink: 0; display: flex; gap: 6px; overflow-x: auto; -webkit-overflow-scrolling: touch; padding-bottom: 2px; scrollbar-width: none; }
 .chips::-webkit-scrollbar { display: none; }
 .chip {
     flex-shrink: 0;
@@ -239,6 +243,9 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 .chip.on { color: var(--bg); background: var(--accent); border-color: var(--accent); }
 .chip.chorus.on { background: #4ade80; border-color: #4ade80; }
 
+/* Back, Next, Logo and Blank. Beside the lists they are simply the foot of the
+   column; on a phone they are kept on the screen (see the end of the styles). */
+.dock { display: contents; }
 .steps { display: grid; grid-template-columns: 1fr 1.6fr; gap: 10px; }
 .steps .btn { min-height: 84px; font-size: 20px; }
 .steps .btn svg { width: 26px; height: 26px; }
@@ -364,16 +371,88 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
     z-index: 10;
 }
 
-/* A phone, or a tablet held upright: one column, the screen's half first. */
-@media (max-width: 760px), (orientation: portrait) and (max-width: 1000px) {
+/* A phone or a tablet held upright: one column, the screen's half first and
+   the lists below it. Back, Next, Logo and Blank stay at the foot of the
+   screen wherever the page is scrolled to, and what is chosen sits on top of
+   them, so neither is ever something to go looking for.
+   (The same condition is in the script, as ONE_COLUMN.) */
+@media (max-width: 559px), (orientation: portrait) and (max-width: 1000px) {
+    :root {
+        --dock: calc(124px + max(10px, env(safe-area-inset-bottom)));
+        /* The height above the dock, less the row of tabs and the gaps. */
+        --room: calc(100 * var(--h) - var(--dock) - 94px);
+    }
     html, body { height: auto; }
-    .app { height: auto; min-height: 100%; grid-template-columns: minmax(0, 1fr); }
-    .live { flex: none; min-height: 0; }
-    .live-text { max-height: 42vh; font-size: clamp(19px, 5vw, 30px); }
+    .pair { min-height: calc(100 * var(--h)); }
+    .app { height: auto; grid-template-columns: minmax(0, 1fr); gap: 12px; padding-bottom: calc(var(--dock) + 14px); }
+    /* A height of its own, whatever the verse: the tabs stay in sight below. */
+    .column:first-child { height: min(var(--room), 60 * var(--h)); }
+    .live { min-height: 0; }
+    .live-text { font-size: clamp(19px, 5vw, 30px); }
     .live-text.prose { font-size: clamp(16px, 3.6vw, 22px); }
-    .next { max-height: none; }
-    .steps .btn { min-height: 76px; }
-    .pane { flex: none; height: 78vh; }
+    .dock {
+        position: fixed;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        z-index: 5;
+        display: grid;
+        grid-template-rows: 60px 46px;
+        gap: 8px;
+        height: var(--dock);
+        padding: 10px max(14px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
+        background: var(--bg);
+        border-top: 1px solid var(--line);
+    }
+    .dock .btn { min-height: 0; }
+    .pane { flex: none; height: var(--room); }
+    .project {
+        position: fixed;
+        left: 0;
+        right: 0;
+        bottom: var(--dock);
+        z-index: 5;
+        padding: 10px max(14px, env(safe-area-inset-right)) 10px max(14px, env(safe-area-inset-left));
+        background: linear-gradient(var(--accent-glow), var(--accent-glow)), var(--bg);
+    }
+    /* So that the end of a list can be brought clear of it. */
+    .list { padding-bottom: 88px; }
+    .toast { bottom: calc(var(--dock) + 12px); }
+}
+@media (max-width: 559px) {
+    .tab { padding: 0 2px; font-size: 14px; }
+    .next { padding: 8px 14px; }
+    .next-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+}
+
+/* A phone on its side: two columns, but little height. The four buttons share
+   one row, and what comes next has one line. */
+@media (min-width: 560px) and (max-height: 480px) {
+    .app { gap: 10px; padding-top: max(8px, env(safe-area-inset-top)); padding-bottom: max(8px, env(safe-area-inset-bottom)); }
+    .column { gap: 8px; }
+    .status { min-height: 20px; }
+    .live { min-height: 0; }
+    .live-head { flex-wrap: nowrap; padding: 8px 12px 0; }
+    .live-title { flex: 0 1 auto; min-width: 0; font-size: 14px; }
+    .live-label { flex: 1 0 auto; font-size: 11px; }
+    .live-text { padding: 6px 12px 10px; font-size: 18px; }
+    .live-text.prose { font-size: 16px; }
+    .live-cover { margin: 6px 12px 0; padding: 4px 10px; }
+    .next { display: flex; align-items: baseline; gap: 8px; max-height: none; padding: 6px 12px; }
+    .next-label { flex-shrink: 0; }
+    .next-text { min-width: 0; margin: 0; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .chip { min-width: 46px; min-height: 36px; font-size: 14px; }
+    .pages .btn { min-height: 38px; font-size: 14px; }
+    .dock { display: grid; grid-template-columns: 1fr 1.5fr 0.85fr 0.85fr; gap: 8px; }
+    .steps, .toggles { display: contents; }
+    .dock .btn { min-height: 52px; padding: 0 4px; gap: 4px; font-size: 15px; }
+    .steps .btn svg { width: 18px; height: 18px; }
+    .tabs { padding: 3px; }
+    .tab { flex: 1 1 auto; min-height: 36px; padding: 0 2px; font-size: 14px; }
+    .pane-head { padding: 6px; }
+    .pane-head .btn, .search { min-height: 40px; }
+    .project { padding: 6px 8px; }
+    .project .btn { min-height: 44px; padding: 0 18px; font-size: 16px; }
 }
 </style>
 </head>
@@ -419,20 +498,22 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
             <button class="btn" type="button" data-do="screen" data-dir="1">Page on</button>
         </div>
 
-        <div class="steps">
-            <button class="btn" type="button" id="prevBtn" data-do="step" data-dir="-1">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
-                Back
-            </button>
-            <button class="btn primary" type="button" id="nextBtn" data-do="step" data-dir="1">
-                Next
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>
-            </button>
-        </div>
+        <div class="dock">
+            <div class="steps">
+                <button class="btn" type="button" id="prevBtn" data-do="step" data-dir="-1">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
+                    Back
+                </button>
+                <button class="btn primary" type="button" id="nextBtn" data-do="step" data-dir="1">
+                    Next
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>
+                </button>
+            </div>
 
-        <div class="toggles">
-            <button class="btn" type="button" id="logoBtn" aria-pressed="false">Logo</button>
-            <button class="btn" type="button" id="blankBtn" aria-pressed="false">Blank</button>
+            <div class="toggles">
+                <button class="btn" type="button" id="logoBtn" aria-pressed="false">Logo</button>
+                <button class="btn" type="button" id="blankBtn" aria-pressed="false">Blank</button>
+            </div>
         </div>
     </section>
 
@@ -673,7 +754,10 @@ function renderNow() {
             const on = song.onScreen && pos === song.pos ? ' on' : '';
             return `<button class="chip${chorus}${on}" type="button" data-pos="${pos}" title="${esc(label)}">${esc(shortLabel(label))}</button>`;
         }).join('');
-        chips.querySelector('.chip.on')?.scrollIntoView({ block: 'nearest', inline: 'center' });
+        // Bring the one on screen to the middle of the row, moving the row
+        // only: scrollIntoView would move the page under the reader as well.
+        const on = chips.querySelector('.chip.on');
+        if (on) chips.scrollLeft = on.offsetLeft - chips.offsetLeft - (chips.clientWidth - on.offsetWidth) / 2;
     }
 
     for (const [id, on] of [['blankBtn', !!S?.blank], ['logoBtn', !!S?.logo]]) {
@@ -744,7 +828,7 @@ $('projectBtn').addEventListener('click', async () => {
     if (ONE_COLUMN.matches) window.scrollTo({ top: 0, behavior: 'smooth' });
 });
 const ONE_COLUMN = window.matchMedia
-    ? window.matchMedia('(max-width: 760px), (orientation: portrait) and (max-width: 1000px)') : { matches: false };
+    ? window.matchMedia('(max-width: 559px), (orientation: portrait) and (max-width: 1000px)') : { matches: false };
 
 function setTab(name) {
     tab = name;
@@ -754,7 +838,10 @@ function setTab(name) {
 }
 $('tabs').addEventListener('click', (e) => {
     const button = e.target.closest('.tab');
-    if (button) setTab(button.dataset.tab);
+    if (!button) return;
+    setTab(button.dataset.tab);
+    // In one column the lists are below: bring them up, to fill the screen.
+    if (ONE_COLUMN.matches) window.scrollTo({ top: $('tabs').offsetTop - 14, behavior: 'smooth' });
 });
 
 const debounced = (fn, ms) => { let t; return (...args) => { clearTimeout(t); t = setTimeout(() => fn(...args), ms); }; };
