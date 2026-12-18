@@ -65,6 +65,7 @@ Windows installers ship with releases from **v0.1.5** onwards.
 - **Reference lookup** — type any common abbreviation or variation (`Ecc 9:11`, `ec 9 11`, `ecclesiastes 9:11`) and HymnBeam resolves it to the right verse.
 - **Order of service** — build a collection from songs, Bible passages, logo slides and, with a message library installed, prepared quotes (a place in a message, with its highlights, added from the reader) in one ordered list, then drive the whole service through it with a single keystroke.
 - **Next-slide preview** — the operator always sees what the next advance will project, alongside what's on screen now.
+- **Status bar** — a quiet line along the foot of the window names what is on the projector now, gives the app's version, and offers an update when one is found.
 - **Logo / holding slide** — show the church logo (or a plain themed slide) for pre-service and transitions, separate from blanking.
 - **Remote control** — the worship leader or preacher can drive the screen from a tablet or phone on the same network: next and back, blank and logo, the order of service, and finding a song, a passage or a sermon to project. Off until turned on in Settings (see [Remote control](#remote-control)).
 - **Announcement banner** — flash a one-line alert (e.g. a nursery call) over whatever is projected, with optional auto-clear.

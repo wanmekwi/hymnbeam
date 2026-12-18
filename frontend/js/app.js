@@ -630,6 +630,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     initRemote();
     initMenuEvents();
     initPreviewLayout();
+    initStatusBar();
 
     // Set the preview scale once we have layout, and again on any size change.
     syncPreviewScale();

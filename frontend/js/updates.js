@@ -76,6 +76,7 @@ function renderUpdatePanel() {
     if (stage === 'available') addButton('Install update', startUpdateDownload);
     else if (stage === 'ready') addButton('Restart to finish updating', installDownloadedUpdate);
     else if (stage === 'manual') addButton('Download update', () => openExternalUrl(updateFlow.manualUrl));
+    if (typeof renderStatusBar === 'function') renderStatusBar();
 }
 
 // Looks for a newer release. Prefers the Tauri updater plugin, which can then
