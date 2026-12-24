@@ -35,12 +35,18 @@ Slide up 1.0 s after the decision, corrected reference (`FIX` in `ref.py`), no o
 
 | Service | Status | On time | Real slide changes on time | Right slide, of singing time | Wrong slides |
 |---|---|---|---|---|---|
-| `mar` | tuned on | 24 of 31 | 21 of 28 | 81% | 9 |
-| `aug` | tuned on | 26 of 47 | 24 of 44 | 80% | 5 |
+| `mar` | tuned on | 25 of 33 | 22 of 30 | 84% | 6 |
+| `aug` | tuned on | 27 of 48 | 24 of 44 | 80% | 5 |
 | `jan` | **untouched, first run** | **16 of 25** | **5 of 12** | **65%** | **5** |
 
 *Real slide changes* leaves out a verse sung again while its slide is already up, which cannot be missed. `jan`'s
 verse times were corrected from the big-model transcript alone, before the follower had been run on it.
+
+**Reference corrected late on 24 Dec.** A separate check of the sound, by words and by tune and without seeing the
+follower's output, found that the reference ended two songs too early: `mar` lacked a verse and a chorus (19:50 to
+20:53), `aug` a chorus (11:24) and a verse that has no slide. Six verse starts picked at random agreed within 0.8 s. The missing part
+of `mar` had not been played to the follower either; now it has. Before, `mar` had 24 of 31 and 9 wrong, `aug` 26 of 47
+and 5. Other song ends have not been checked.
 
 Earlier: the first tracker had 10 of 31 on `mar` and 18 of 47 on `aug`; the second had 24 of 31 and, before it had been
 tuned on `aug` at all, 21 of 47 there. Slides changed while nobody was singing, over whole services: 66 and 57 before
@@ -65,7 +71,7 @@ pass scores at most 15 pieces (8 to 10 on average): the likeliest first, the oth
 
 One setting says how careful to be: `guess`, how sure a turn must be before the new slide has been heard
 (`check.py --fit guess=.7`). No order of service, 1.0 s delay, words by `base.en`, 24 Dec 2026. *Seen* = right slide up
-within 4 s of the first word. Both services were used for tuning:
+within 4 s of the first word. Both services were used for tuning. This table is from before the reference was corrected:
 
 | | `mar` on time (of 31) | seen (of 34) | wrong slides | `aug` on time (of 47) | seen (of 49) | wrong slides |
 |---|---|---|---|---|---|---|
@@ -77,8 +83,13 @@ within 4 s of the first word. Both services were used for tuning:
 | `guess=.75` | 12 | 21 | 2 | 16 | 34 | 3 |
 | `guess=.8` | 12 | 21 | 1 | 10 | 33 | 2 |
 
-Five of `aug`'s wrong slides at `guess=.5` fall between 11:25 and 12:29, where the reference says nobody sings but the
-sound says otherwise.
+Against the corrected reference, on time and wrong slides:
+
+| | `mar` (of 33) | `aug` (of 48) |
+|---|---|---|
+| Words only | 25, 6 | 27, 5 |
+| `guess=.5` | 22, 5 | 36, 8 |
+| `guess=.7` | 16, 3 | 24, 4 |
 
 Settings chosen on one service, scored on the other: `mar` to `aug` 36 on time, 11 wrong; `aug` to `mar` 21 on time,
 5 wrong. Fit with `tiny.en`: 35 and 12, 22 and 4.
@@ -94,7 +105,7 @@ chosen beforehand. *Same words* does not count a slide as wrong when it shows th
 
 So the gain on `aug` did not carry over: at `guess=.5` the fit was no better than words alone, and worse on time. The
 careful setting kept the words' timing with fewer wrong slides, but it was late on both tuning services, and 25 verses
-cannot settle it. Over all three services (103 verses): words 66 on time and 19 wrong, `.5` 69 and 14, `.7` 54 and 9.
+cannot settle it. Over all three services (106 verses, corrected reference): words 68 on time and 16 wrong, `.5` 70 and 18, `.7` 56 and 9.
 With the order of service given, `.5` had 12 and 3, `.7` 16 and 2, words 16 and 5. The fit therefore stays out of the
 app for now. `jan` is used up as a blind test for songs too; the next one needs new recordings.
 

@@ -40,9 +40,11 @@ def verses(ws,so):
 FIX={'mar':dict(
     drop=[1150.58,  # second line of the chorus that started at 1147.0
           1176.8,   # last line sung again as a tag, not a new chorus
-          2113.22], # second half of the chorus that started at 2097.7 (its two halves share words)
+          2113.22,  # second half of the chorus that started at 2097.7 (its two halves share words)
+          1189.82], # not the end: the big-model run stopped there, one more verse and chorus follow
     move={1431.9:1426.5},      # chorus opening missed; its later lines sit 15.0 s after the start in all other passes
-    add=[(1656.2,1403,0)],     # verse 1 opening fell between two big-model runs; 16.5 s before its third line
+    add=[(1656.2,1403,0),      # verse 1 opening fell between two big-model runs; 16.5 s before its third line
+         (1189.8,520,3),(1213.5,520,1),(1253.0,None,None)], # checked separately on the sound, by words and by tune
     gap=[(1460.0,1486.46)],    # a verse the library does not have was labelled as verse 2
     end=[1619.0,2233.0],       # "last word" was silence noise 30 s after singing stopped
     start={2136.02:2139.88}),  # speech before the song counted as singing
@@ -53,11 +55,13 @@ FIX={'mar':dict(
           988.7,                # spoken question before the song
           1040.2,1065.7,1094.5,1150.1,1235.5, # first line said twice at one start
           1176.5,1186.7,        # inside verse 4
-          1578.5],              # words read out before singing
+          1578.5,               # words read out before singing
+          684.62],              # not the end: the big model missed what follows
     label={1174.0:4},           # verse 4 and the chorus open with the same words; the next line is verse 4's
     move={425.1:424.3},
     mid={338.3:(348.9,9)},      # last verse taken up again from its third line, so not a verse start
-    add=[(1202.0,826,1)],       # chorus lost by the big model; its third line is heard 14 s later, as in other passes
+    add=[(1202.0,826,1),        # chorus lost by the big model; its third line is heard 14 s later, as in other passes
+         (684.3,1281,1),(704.3,None,None)], # chorus once more, then a verse with no slide until 723.5; checked by words and tune
     gap=[(608.5,653.4)],        # verses made up on the spot, no slide for them
     start={1574.1:1589.1}),     # reading of the words before singing
  # made from the big-model transcript alone, before the follower had been run on this service
