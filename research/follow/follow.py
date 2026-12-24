@@ -47,7 +47,7 @@ def dedup(h):
 FILL=set('oh ooh o ah yeah yes hey amen hallelujah you uh whoa'.split())
 NB=48                                   # steps per verse
 DUR=np.exp(np.linspace(np.log(8),np.log(50),37))   # verse lengths considered, s
-T0=dict(dmean=27.,dsig=.25,alpha=.6,sig=.07,lag=1.2,wait=.15,leak=.004,jit=.6,learn=.5,junk=.4,skip=.3,start=.8,jw=.3,top=.4,supp=.45)
+T0=dict(dmean=27.,dsig=.25,alpha=.6,sig=.07,lag=1.2,wait=.08,leak=.004,jit=.6,learn=.5,junk=.4,skip=.3,start=.8,jw=.3,top=.4,supp=.45,mix=.07)
 @functools.lru_cache(64)
 def steps(dt):
     """for each verse length: where each place moves to in dt seconds, inside the slide (A) or past its end (O)"""
@@ -57,6 +57,10 @@ def steps(dt):
         for sh,w in ((a,1-r+a),(a+1,r-a)):
             q=p+sh; i=q<NB; A[j,p[i],q[i]]+=w; i=(q>=NB)&(q<2*NB); O[j,p[i],q[i]-NB]+=w
     return A,O
+def shift(L,lag):
+    """evidence by place heard -> evidence by place now, for each verse length (a delay is a larger share of a short verse)"""
+    x=np.arange(NB)[:,None]+NB//2-lag*NB/DUR; i=np.clip(x.astype(int),0,L.shape[1]-2); w=x-i
+    return L[:,i]*(1-w)+L[:,i+1]*w
 MEM={}                                  # alignments already worked out
 class Track(Song):
     """Where in the song are we? Belief over (slide, how far through it, how long a verse lasts), plus a
@@ -65,6 +69,7 @@ class Track(Song):
     def __init__(s,i,T={}):
         super().__init__(i); s.T={**T0,**T}; T=s.T; s.V={}; s.mem=MEM.setdefault((i,s.T['junk'],s.T['skip']),{})
         s.vocab=set(s.w); s.ch=[k for k in range(s.K) if 'chorus' in s.lab[k].lower()]
+        s.verses=[k for k in range(s.K) if k not in s.ch] or [s.K-1]; s.left=0; s.on=0
         # rough place of every word: half by line, half by letters
         so=songs[i]; s.f=np.zeros(s.n)
         for k,v in enumerate(so['verses']):
@@ -130,7 +135,7 @@ class Track(Song):
         """verse length carried into the next slide (rows = slides): mostly unchanged"""
         T=s.T; L=np.log(DUR); st=L[1]-L[0]
         kern=np.exp(-.5*((L[:,None]-L[None])/(T['jit']*st))**2); kern/=kern.sum(1,keepdims=True)
-        o=D@kern; m=o.sum(-1,keepdims=True); o=.93*o+.07*m*s.d0
+        o=D@kern; m=o.sum(-1,keepdims=True); o=(1-T['mix'])*o+T['mix']*m*s.d0
         for k,x in s.dur.items():
             g=np.exp(-.5*((L-np.log(np.median(x)))/(1.0*st))**2); g/=g.sum(); o[k]=(1-T['learn'])*o[k]+T['learn']*m[k]*g
         return o
@@ -152,23 +157,26 @@ class Track(Song):
         s.sup=0
         if len(h)>=2:
             E=s.ends(h); s.sup=E.max()/max(3,len(h)); 
-            L=np.empty((s.K,NB)); lag=T['lag']/27
+            # places reach a little below 0 so that the delay of hearing can be taken off per verse length
+            X=(np.arange(-NB//2,NB)+.5)/NB; L=np.empty((s.K,len(X)))
             for k in range(s.K):
                 p=slice(s.start[k],s.end[k]+1)
-                L[k]=(E[p][None]-.5*((s.phi[:,None]-lag-s.f[p][None])/s.sg[k])**2).max(1)
+                L[k]=(E[p][None]-.5*((X[:,None]-s.f[p][None])/s.sg[k])**2).max(1)
             # just after a turn the words heard are still the last slide's: that is no evidence against the turn
-            tail=np.empty((s.K,NB))
+            tail=np.empty((s.K,len(X)))
             for k in range(s.K):
                 p=slice(s.start[k],s.end[k]+1)
-                tail[k]=(E[p][None]-.5*((1+s.phi[:,None]-lag-s.f[p][None])/s.sg[k])**2).max(1)
+                tail[k]=(E[p][None]-.5*((1+X[:,None]-s.f[p][None])/s.sg[k])**2).max(1)
             J=s.order(); L=np.maximum(L,(tail[:,None]+T['jw']*np.log(J)[:,:,None]).max(0))
             wl=E[np.array(s.end)]-.3
             m=max(L.max(),0); L=np.maximum(L,0)              # nothing heard here = 0
             g=T['alpha']*min(1,dt)
-            s.b*=np.exp(g*(L-m))[:,:,None]; s.w8*=np.exp(g*(np.maximum(wl,0)-m))[:,None]
+            s.b*=np.exp(g*(shift(L,T['lag'])-m)); s.w8*=np.exp(g*(np.maximum(wl,0)-m))[:,None]
             z=s.b.sum()+s.w8.sum(); s.b/=z; s.w8/=z
         q=s.b.sum((1,2))+s.w8.sum(1); k=int(q.argmax())
         own=s.ends(h)[s.start[k]:s.end[k]+1].max()/max(3,len(h)) if len(h)>=2 else 0
+        s.left=0; s.on=k                              # words of slide k still to come after the last one heard, if heard well
+        if own>T['supp']: e=s.ends(h)[s.start[k]:s.end[k]+1]; s.left=len(e)-1-int(np.flatnonzero(e>=e.max()-.3)[-1])
         s.quiet=0 if own>T['supp'] else s.quiet+dt          # how long since we heard words of the slide we believe in
         s.clock+=dt
         if q[k]>.8 and k not in s.ch: s.lastv=k
