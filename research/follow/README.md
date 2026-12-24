@@ -26,7 +26,7 @@ is not the one being sung within 3 s either side.
 |---|---|---|
 | `aug` | 24 Aug 2025 | Tuning |
 | `mar` | 15 Mar 2026 | Tuning (20 minutes of singing) |
-| `jan` | 18 Jan 2026 | Check only: never tune on it, never read its errors to fix them |
+| `jan` | 18 Jan 2026 | Check only: never tune on it, never read its errors to fix them. Its blind tests are used up |
 | later services | not received | Final score only |
 
 ## Results, 24 Dec 2026
@@ -82,6 +82,21 @@ sound says otherwise.
 
 Settings chosen on one service, scored on the other: `mar` to `aug` 36 on time, 11 wrong; `aug` to `mar` 21 on time,
 5 wrong. Fit with `tiny.en`: 35 and 12, 22 and 4.
+
+**Untouched service.** `jan` was then run once, with everything frozen at the state above and the two `guess` values
+chosen beforehand. *Same words* does not count a slide as wrong when it shows the same words as the right one:
+
+| `jan`, no order of service | On time (of 25) | Real slide changes (of 12) | Wrong slides | Wrong, same words | Songs found (of 7) |
+|---|---|---|---|---|---|
+| Words only | 16 | 5 | 5 | 5 | 4 |
+| `guess=.5` | 12 | 4 | 5 | 4 | 4 |
+| `guess=.7` | 16 | 5 | 2 | 1 | 4 |
+
+So the gain on `aug` did not carry over: at `guess=.5` the fit was no better than words alone, and worse on time. The
+careful setting kept the words' timing with fewer wrong slides, but it was late on both tuning services, and 25 verses
+cannot settle it. Over all three services (103 verses): words 66 on time and 19 wrong, `.5` 69 and 14, `.7` 54 and 9.
+With the order of service given, `.5` had 12 and 3, `.7` 16 and 2, words 16 and 5. The fit therefore stays out of the
+app for now. `jan` is used up as a blind test for songs too; the next one needs new recordings.
 
 ## Bible verses (`bible.py`), 24 Dec 2026
 
