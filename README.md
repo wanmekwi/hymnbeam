@@ -242,9 +242,26 @@ The frontend tests (`tests/`) load `frontend/index.html` and its scripts unmodif
 
 Song library and uploaded backgrounds are stored in `~/Library/Application Support/HymnBeam/`.
 
-### Follow (not in the app yet)
+### Follow (not in releases yet)
 
-The slides can be made to keep up with the singing by a listening engine, but none is installed, so nothing listens and the operator window shows no sign of it. What is ready is everything around one: `src-tauri/src/follow.rs` says what an engine is and where it plugs in (`installed()`), and `frontend/js/follow.js` carries out its decisions and gives way to the operator. `tests/follow.test.js` runs the operator's side with a stand-in engine.
+The slides can keep up with the singing: a listening engine hears which song is being sung and where in it. It is only in builds with the cargo feature `follow`, and even there nothing shows until its model file is in place.
+
+```bash
+cd src-tauri         # cargo must be run from here: .cargo/config.toml sets how whisper.cpp is built
+cargo run --features follow
+cargo test --features follow
+```
+
+This also needs CMake, a C++ compiler and libclang; on Linux, `libasound2-dev`. The model goes in a `models` folder beside the song library, as `follow-base.bin` (82 MB) and, for computers too slow for it, `follow-tiny.bin` (44 MB): the `base.en` and `tiny.en` of [FUTO's whisper-acft](https://github.com/futo-org/whisper-acft) (Apache-2.0), as `q8_0`. Ordinary Whisper models are not trained for the short stretches of sound used here.
+
+`src-tauri/src/follow.rs` explains the parts. The deciding ones, `follow/sing.rs` and `follow/decide.rs`, are ports of `research/follow`, with its settings under the same names; change the Python first, where it can be scored. `tests/follow-parity.py` and the ignored test `parity_with_the_bench` check that both decide the same, and `a_recorded_service_reaches_the_operator_window` plays a recording through the whole of it. `frontend/js/follow.js` carries out the decisions and gives way to the operator.
+
+**Before a macOS release with it.** HymnBeam supports macOS 10.15, but `whisper-rs-sys` 0.15 always links `ggml-blas` when built on a Mac, and that is compiled for Accelerate's newer BLAS, which needs macOS 13.3. The rest of whisper.cpp uses only `vDSP`, which old systems have. The plan, none of it tried on a Mac yet:
+
+1. Set `GGML_BLAS=OFF`, and patch `whisper-rs-sys` (`[patch.crates-io]`, one condition in its `build.rs`) not to link `ggml-blas` then. The way out if that is not kept up: a separate minimum of macOS 13.3 for Follow.
+2. Build with `MACOSX_DEPLOYMENT_TARGET=10.15`, and check with `nm -u` on both halves of the universal binary that no symbol containing `$NEWLAPACK` is left.
+3. Check that the Intel half, built on an Apple Silicon runner, really gets AVX and F16C and not AVX2.
+4. Run it on a 10.15 Mac. The microphone's text in `src-tauri/Info.plist` should appear when Follow is first turned on, and probably again after each update, as the app is not signed with a Developer ID.
 
 ---
 
@@ -264,7 +281,8 @@ hymnbeam/
 │   ├── src/backgrounds.rs# Background image upload + serving
 │   ├── src/bible.rs      # KJV Bible lookup + FTS5 search
 │   ├── src/remote.rs     # Opt-in remote control: pairing + a narrow LAN server
-│   ├── src/follow.rs     # Following the singing: where a listening engine plugs in (none yet)
+│   ├── src/follow.rs     # Following the singing: turning a listening engine on and off
+│   ├── src/follow/       # That engine, only with the cargo feature `follow`
 │   └── tauri.conf.json   # Bundle config
 ├── frontend/             # Web UI loaded by the Tauri webview
 │   ├── index.html        # Operator window

@@ -42,6 +42,14 @@ tauri-plugin-dialog = "2"
 getrandom = "0.2"
 qrcode = { version = "0.14", default-features = false, features = ["svg"] }
 
+# Follow (src/follow/), only with the feature of that name: the microphone, its
+# sound brought to 16 kHz, the Fourier transforms of the singing detector, and
+# whisper.cpp. Building the last needs CMake, a C++ compiler and libclang.
+cpal = { version = "0.18", optional = true }
+rubato = { version = "5", optional = true }
+realfft = { version = "3.5", optional = true }
+whisper-rs = { version = "0.16", optional = true }
+
 # macOS-only: set the Dock icon at runtime so `cargo run` (unbundled dev
 # builds) shows the real app icon instead of the generic "Exec" placeholder.
 # Bundled .app builds pick up the icon from Info.plist and don't need this.
@@ -53,7 +61,11 @@ objc2-foundation = { version = "0.3", features = ["NSData"] }
 [dev-dependencies]
 # Drives the axum router in route tests (already a dependency of axum).
 tower = { version = "0.5", features = ["util"] }
+# A window without a screen, to see that events arrive.
+tauri = { version = "2", features = ["test"] }
 
 [features]
 default = ["custom-protocol"]
 custom-protocol = ["tauri/custom-protocol"]
+# Listening to the singing. Off by default: releases do not have it yet.
+follow = ["dep:cpal", "dep:rubato", "dep:realfft", "dep:whisper-rs"]

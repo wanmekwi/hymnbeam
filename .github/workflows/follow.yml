@@ -1,0 +1,46 @@
+name: Follow
+
+# Builds the app with the cargo feature `follow` (see "Follow" in the README)
+# and runs its tests on both platforms it ships for. Releases do not have the
+# feature yet, so this is kept apart from test.yml and holds nothing up. No
+# model or recording is used.
+
+on:
+  push:
+    branches: [main, 'claude/**']
+    paths:
+      - 'src-tauri/**'
+      - '.github/workflows/follow.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  follow:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo registry and target
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            src-tauri/target
+          key: ${{ runner.os }}-cargo-follow-${{ hashFiles('**/Cargo.lock', 'src-tauri/.cargo/config.toml') }}
+
+      # From src-tauri, for .cargo/config.toml.
+      - name: Run backend tests with Follow
+        working-directory: src-tauri
+        run: cargo test --locked --features follow

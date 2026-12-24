@@ -11,20 +11,19 @@
 //     things are done). Blank and logo are not that: they hide the slide
 //     without choosing another, so following goes on behind them, and never
 //     takes them down;
-//   - when the engine is not sure, the slide stays where it is.
+//   - when the engine is not sure, the slide stays where it is;
+//   - only the slide moves. An operator looking up the next reading is left
+//     there, and finds the song again when they come back from it.
 //
-// No engine is installed yet, and without one there is no sign of any of this
-// in the window.
+// Without an engine (see follow.rs) there is no sign of any of this in the
+// window.
 //
 // One of several plain scripts that share a single global scope; index.html
 // loads them in dependency order (see the <script> tags there).
 
-// How sure a decision must be to be acted on, from 0 to 1. To be set by the
-// bench (research/follow) once there is an engine to measure.
-const FOLLOW_SURE = 0.7;
-
 const followState = {
     engine: null,           // the installed engine's name; null: there is none
+    unavailable: null,      // why there is none, if this computer cannot run the one that is there
     microphones: [],        // [{id, name}]
     on: false,
     starting: false,        // on, but not listening yet
@@ -71,8 +70,9 @@ async function followDecision(raw) {
     if (!followState.on || !decision || typeof decision !== 'object') return;
     followState.last = decision;
     if (followState.paused) return;
-    const { song_id: songId, verse_index: verse, confidence } = decision;
-    if (!Number.isInteger(songId) || !Number.isInteger(verse) || !(confidence >= FOLLOW_SURE)) {
+    // How sure is sure enough is the engine's to say: unsure, it names no song.
+    const { song_id: songId, verse_index: verse } = decision;
+    if (!Number.isInteger(songId) || !Number.isInteger(verse)) {
         followHold();
         return;
     }
@@ -119,6 +119,14 @@ function followCollection() {
     renderCollectionDetail();
 }
 
+// Back from the Bible or the messages, by the Library or Collections tab: the
+// song followed is shown again. Without this only a click on a song would
+// bring it back, and that takes over.
+function followShowSong() {
+    if (!followState.on || followState.paused || !state.currentSong || state.liveSlide) return;
+    renderSongDisplay();
+}
+
 // ---- On and off -----------------------------------------------------------------
 
 function followIsOff() {
@@ -135,7 +143,11 @@ async function startFollowing({ paused = false } = {}) {
     renderFollow();
     let error = null;
     try {
-        const status = await followInvoke('follow_start', { microphone: state.settings?.follow?.microphone || null });
+        const status = await followInvoke('follow_start', {
+            microphone: state.settings?.follow?.microphone || null,
+            // The songs planned, which makes them likelier, but never certain.
+            collection: state.openCollection?.id ?? null,
+        });
         if (!status?.listening) error = 'the engine is not listening';
     } catch (e) {
         error = String(e?.message || e);
@@ -188,12 +200,12 @@ function followStatusText() {
 }
 
 function renderFollow() {
-    const { engine, on, paused, last } = followState;
+    const { engine, unavailable, on, paused, last } = followState;
     const present = !!engine;
     elements.followControls.classList.toggle('hidden', !present);
     elements.followControls.closest('.header').classList.toggle('has-follow', present);
     elements.followStatus.hidden = !present;
-    document.querySelector('.settings-tab[data-tab="follow"]').classList.toggle('hidden', !present);
+    document.querySelector('.settings-tab[data-tab="follow"]').classList.toggle('hidden', !present && !unavailable);
     if (!present) return;
     elements.followControls.classList.toggle('is-paused', on && paused);
     elements.followBtn.classList.toggle('active', on && !paused);
@@ -213,11 +225,15 @@ function renderFollow() {
 async function readFollowState() {
     const status = await followInvoke('follow_state');
     followState.engine = status?.engine || null;
+    followState.unavailable = status?.unavailable || null;
     followState.microphones = status?.microphones || [];
     return status;
 }
 
 function renderFollowPanel() {
+    elements.followUnavailable.textContent = followState.unavailable || '';
+    elements.followUnavailable.hidden = !followState.unavailable;
+    elements.followChoices.hidden = !followState.engine;
     const chosen = state.settings?.follow?.microphone || '';
     const choices = [{ id: '', name: 'The one this computer is set to use' }, ...followState.microphones];
     if (!choices.some(m => m.id === chosen)) choices.push({ id: chosen, name: 'The one you chose (not connected)' });

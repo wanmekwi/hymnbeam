@@ -176,6 +176,8 @@ const elements = {
     followBtn: document.getElementById('followBtn'),
     followResumeBtn: document.getElementById('followResumeBtn'),
     followStatus: document.getElementById('followStatus'),
+    followUnavailable: document.getElementById('followUnavailable'),
+    followChoices: document.getElementById('followChoices'),
     setFollowMicrophone: document.getElementById('setFollowMicrophone'),
     importModal: document.getElementById('importModal'),
     closeModal: document.getElementById('closeModal'),

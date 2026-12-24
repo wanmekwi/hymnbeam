@@ -707,7 +707,7 @@ Second verse lyrics..."></textarea>
                     <button type="button" class="settings-tab" data-tab="transition">Transitions</button>
                     <button type="button" class="settings-tab" data-tab="library">Library</button>
                     <button type="button" class="settings-tab" data-tab="remote">Remote</button>
-                    <!-- Shown only if a listening engine is installed (see follow.js). -->
+                    <!-- Shown only if there is a listening engine to speak of (see follow.js). -->
                     <button type="button" class="settings-tab hidden" data-tab="follow">Follow</button>
                 </div>
 
@@ -963,15 +963,18 @@ Second verse lyrics..."></textarea>
                     </div>
 
                     <div class="settings-panel" data-panel="follow">
-                        <div class="form-group">
-                            <label for="setFollowMicrophone">Microphone to follow the singing with</label>
-                            <select id="setFollowMicrophone"></select>
+                        <p class="form-hint" id="followUnavailable" hidden></p>
+                        <div id="followChoices">
+                            <div class="form-group">
+                                <label for="setFollowMicrophone">Microphone to follow the singing with</label>
+                                <select id="setFollowMicrophone"></select>
+                            </div>
+                            <span class="form-hint">
+                                HymnBeam listens only while Follow is on, also while you have it paused. The sound
+                                never leaves this computer, and it is not recorded or saved. Turning Follow off, closing
+                                the projector or quitting HymnBeam stops the listening.
+                            </span>
                         </div>
-                        <span class="form-hint">
-                            HymnBeam listens only while Follow is on, also while you have it paused. The sound
-                            never leaves this computer, and it is not recorded or saved. Turning Follow off, closing
-                            the projector or quitting HymnBeam stops the listening.
-                        </span>
                     </div>
                 </div>
 

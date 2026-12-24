@@ -20,18 +20,18 @@ struct ExportSong {
     verses: Vec<ExportVerse>,
 }
 
-struct SongWithVerses {
-    #[allow(dead_code)]
-    id: i64,
-    title: String,
+pub struct SongWithVerses {
+    #[cfg_attr(not(feature = "follow"), allow(dead_code))]
+    pub id: i64,
+    pub title: String,
     author: Option<String>,
     musical_key: Option<String>,
     song_number: Option<String>,
     source: Option<String>,
-    verses: Vec<(String, String)>,
+    pub verses: Vec<(String, String)>,
 }
 
-fn get_all_songs_with_verses() -> Result<Vec<SongWithVerses>, String> {
+pub fn get_all_songs_with_verses() -> Result<Vec<SongWithVerses>, String> {
     let conn = get_connection().map_err(|e| e.to_string())?;
 
     let mut stmt = conn

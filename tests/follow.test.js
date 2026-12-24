@@ -1,11 +1,11 @@
 // Follow, the operator window's side: what a listening engine decides is
 // carried out here, by the same functions the keyboard uses, and gives way to
 // the operator. (Listening itself, and turning it off, is tested in
-// src-tauri/src/follow.rs. No engine is installed yet: this one is a stand-in.)
+// src-tauri/src/follow.rs. The engine here is a stand-in.)
 const { test, afterEach } = require('node:test');
 const assert = require('node:assert/strict');
 const { bootApp } = require('./helpers/boot');
-const { songs, bible, amazingGrace, holyHolyHoly, sundayService } = require('./helpers/fixtures');
+const { songs, bible, amazingGrace, holyHolyHoly, sundayService, messageLibrary } = require('./helpers/fixtures');
 
 let app;
 afterEach(() => { app?.close(); listening = false; });
@@ -110,7 +110,7 @@ test('when unsure it holds still, says so, and goes on when it is sure again', a
     assert.equal(status(), 'Follow: listening', 'nothing followed yet, so nothing held');
     await hear(holyHolyHoly, 1);
     const before = sentCount();
-    for (const unsure of [[holyHolyHoly, 2, 0.4], [amazingGrace, 0, 0.1], [null, null, 0.9], [holyHolyHoly, 2, null], [holyHolyHoly, 99]]) {
+    for (const unsure of [[null, null, 0], [null, 2, 0.9], [holyHolyHoly, null], [holyHolyHoly, 99]]) {
         await hear(...unsure);
         assert.equal(status(), 'Follow: holding, unsure');
         assert.equal(app.onScreen().label, 'Verse 2');
@@ -297,9 +297,12 @@ test('if it cannot start, or stops by itself, the operator is told and it is sho
     assert.match(app.$('#toast').textContent, /Follow stopped: It was unplugged/);
 });
 
-test('the open order of service moves on with the singing', async () => {
-    await bootFollowing();
+test('the open order of service is what the engine is told to expect, and it moves on with the singing', async () => {
+    await boot();
     await app.eval(`openCollectionDetail(${sundayService.id})`);
+    await app.click('#followBtn');
+    await app.settle(20);
+    assert.equal(called('follow_start').at(-1).args.collection, sundayService.id);
     const at = sundayService.songs.findIndex(e => e.song_id === holyHolyHoly.id);
     await hear(holyHolyHoly, 0);
     assert.equal(app.state('collectionPosition'), at);
@@ -307,7 +310,7 @@ test('the open order of service moves on with the singing', async () => {
 
 test('the microphone is chosen in Settings, which says where the sound goes', async () => {
     await bootFollowing();
-    assert.deepEqual(called('follow_start').at(-1).args, { microphone: null });
+    assert.deepEqual(called('follow_start').at(-1).args, { microphone: null, collection: null });
     await app.openSong(amazingGrace.id);        // paused, and to stay so
     await app.click('#settingsBtn');
     await app.click('.settings-tab[data-tab="follow"]');
@@ -321,7 +324,7 @@ test('the microphone is chosen in Settings, which says where the sound goes', as
     await app.sleep(300);                // the save waits 250 ms
     assert.equal(app.sent('PUT /settings').at(-1).follow.microphone, 'desk');
     assert.equal(called('follow_stop').length, 1);
-    assert.deepEqual(called('follow_start').at(-1).args, { microphone: 'desk' });
+    assert.deepEqual(called('follow_start').at(-1).args, { microphone: 'desk', collection: null });
     assert.equal(status(), 'Follow: paused by you');
 
     await app.click('#settingsResetBtn');
@@ -336,4 +339,65 @@ test('a chosen microphone that is not connected is shown as such, and being on i
     await app.settle(20);
     assert.equal(app.$('#setFollowMicrophone').value, 'gone');
     assert.match(app.$('#setFollowMicrophone').selectedOptions[0].textContent, /not connected/);
+});
+
+const shownView = () => ['songDisplay', 'bibleDisplay', 'messageDisplay', 'contentPlaceholder'].filter(id => !app.document.getElementById(id).hidden);
+
+test('looking up scripture, the operator is left there while the slides go on', async () => {
+    await bootFollowing();
+    await hear(holyHolyHoly, 0);
+    assert.deepEqual(shownView(), ['songDisplay']);
+    await app.click('#bibleTabBtn');
+    await app.until(() => app.$('.bible-book-cell'), 'the book list');
+    await app.click('.bible-book-cell[data-code="43N"]');
+    await app.click('.bible-chapter-cell[data-chapter="3"]');
+    await app.until(() => app.$('#bibleVerseGrid .verse-card'), 'the chapter to load');
+    assert.deepEqual(shownView(), ['bibleDisplay']);
+
+    // The next verse, and another song.
+    for (const [song, verse, label] of [[holyHolyHoly, 1, 'Verse 2'], [amazingGrace, 0, 'Verse 1']]) {
+        await hear(song, verse);
+        assert.equal(app.onScreen().title, song.title);
+        assert.equal(app.onScreen().label, label);
+        assert.deepEqual(shownView(), ['bibleDisplay']);
+        assert.equal(app.$('#bibleTabBtn').classList.contains('active'), true);
+    }
+    assert.equal(status(), 'Following Amazing Grace');
+
+    // Back at the library, there is the song, and it is followed still.
+    await app.click('#libraryTabBtn');
+    assert.deepEqual(shownView(), ['songDisplay']);
+    assert.equal(app.$('#displayTitle').textContent.includes('Amazing Grace'), true);
+    assert.equal(status(), 'Following Amazing Grace');
+
+    // The arrow keys are the operator's own doing, and show the song as ever.
+    await app.click('#bibleTabBtn');
+    await app.press('ArrowRight');
+    assert.equal(app.onScreen().label, 'Chorus');
+    assert.equal(status(), 'Follow: paused by you');
+});
+
+test('reading a message, or in Settings, the operator is left there too', async () => {
+    await bootFollowing({ messages: messageLibrary });
+    await hear(holyHolyHoly, 0);
+    await app.eval("openMessage('58-0105M')");
+    await app.settle(20);
+    assert.deepEqual(shownView(), ['messageDisplay']);
+    await app.click('#settingsBtn');
+    await hear(holyHolyHoly, 1);
+    await hear(amazingGrace, 0);
+    assert.equal(app.onScreen().title, 'Amazing Grace');
+    assert.deepEqual(shownView(), ['messageDisplay']);
+    assert.equal(app.$('#settingsModal').classList.contains('active'), true);
+});
+
+test('on a computer that cannot run the engine, Settings says why, and there is no button', async () => {
+    await boot({ commands: { follow_state: () => ({ engine: null, unavailable: 'This computer is too old', listening: false, microphones: [] }) } });
+    assert.equal(hidden('#followControls'), true);
+    assert.equal(hidden('.settings-tab[data-tab="follow"]'), false);
+    await app.click('#settingsBtn');
+    await app.click('.settings-tab[data-tab="follow"]');
+    await app.settle(20);
+    assert.equal(app.$('#followUnavailable').textContent, 'This computer is too old');
+    assert.equal(app.$('#followChoices').hidden, true);
 });

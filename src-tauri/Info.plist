@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Added by Tauri to the Info.plist it makes. Without the microphone's text,
+     macOS closes the app when Follow opens one (src/follow/microphone.rs). -->
+<plist version="1.0">
+<dict>
+    <key>NSMicrophoneUsageDescription</key>
+    <string>HymnBeam listens to the singing to keep the slides up with it, only while Follow is on. The sound never leaves this computer and is not recorded.</string>
+</dict>
+</plist>

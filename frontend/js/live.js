@@ -419,7 +419,7 @@ function navigateVerse(direction, { following = false } = {}) {
     if (newNavPos >= 0 && newNavPos < state.navigationOrder.length) {
         state.navPosition = newNavPos;
         state.currentVerseIndex = state.navigationOrder[newNavPos];
-        renderSongDisplay();
+        renderSongDisplay({ keepView: following });
         sendToProjector({ following });
     }
 }

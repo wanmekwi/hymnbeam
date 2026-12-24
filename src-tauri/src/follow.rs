@@ -6,20 +6,20 @@
 // carried out there by the functions the keyboard uses (frontend/js/follow.js),
 // which also decides when to hold still and when the operator has taken over.
 //
-// NO ENGINE IS INSTALLED YET. `installed()` below returns None, `follow_state`
-// says so, `follow_start` refuses, and the operator window shows no sign of
-// Follow at all. No microphone is opened and no audio library is linked.
+// The engine is only in builds with the cargo feature `follow`, which is off by
+// default and in releases. Without it, or without its model file, `installed()`
+// below returns None, `follow_state` says so, `follow_start` refuses, and the
+// operator window shows no sign of Follow at all; without the feature no audio
+// library is even linked. The engine:
+//   follow/microphone.rs   microphones, brought to 16 kHz mono (cpal)
+//   follow/listener.rs     sound to rough text (whisper.cpp)
+//   follow/sing.rs         are people singing?
+//   follow/decide.rs       which song, and which slide of it
+//   follow/engine.rs       those put together, and keeping up on slow computers
 //
-// To plug one in:
-//   1. Implement `Microphones` (what there is to listen with, and opening one)
-//      and `Engine` (sound in, decisions out), and return them from
-//      `installed()`. Nothing else here, and nothing in the operator window,
-//      needs to change.
-//   2. On macOS the bundle also needs NSMicrophoneUsageDescription in an
-//      Info.plist, or the system closes the app when a microphone is opened.
-//   3. Song ids and verse numbers are the library's (songs.rs): the engine
-//      reads the songs when it is made, which is each time Follow is turned on.
-//      The operator window turns Follow off when the library is replaced.
+// Song ids and verse numbers are the library's (songs.rs): the engine reads the
+// songs when it is made, which is each time Follow is turned on. The operator
+// window turns Follow off when the library is replaced.
 //
 // The promises made to the operator in Settings are kept here, and an engine
 // must keep them too:
@@ -34,26 +34,37 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use once_cell::sync::Lazy;
 use serde::Serialize;
 
+#[cfg(feature = "follow")]
+mod decide;
+#[cfg(feature = "follow")]
+mod engine;
+#[cfg(feature = "follow")]
+mod listener;
+#[cfg(feature = "follow")]
+mod microphone;
+#[cfg(feature = "follow")]
+mod sing;
+
 const NO_ENGINE: &str = "No listening engine is installed";
 const OVERTAKEN: &str = "Follow was turned off before it had started";
 const ENGINE_FAILED: &str = "The listening engine failed";
 const MICROPHONE_CLOSED: &str = "The microphone stopped";
 const NOT_CONNECTED: &str = "That microphone is not connected. Choose another in Settings";
-// Pieces of sound that may wait for a slow engine. Beyond this the newest are
-// dropped: falling ever further behind the singing would be worse than a gap.
-const WAITING: usize = 64;
+// Pieces of sound, each about a tenth of a second, that may wait while the
+// engine is busy. It catches up on all of them at once, so there are only ever
+// this many if it hangs; then the newest are dropped.
+const WAITING: usize = 300;
 
 // ---- What an engine is ------------------------------------------------------
 
 // Where the singing is. It stands until the next one, so an engine that is no
-// longer sure must say so: with a low confidence, or no song at all.
+// longer sure must say so, by naming no song.
 #[derive(Serialize, Clone, Debug, PartialEq)]
 pub struct Decision {
     pub song_id: Option<i64>,
     // The verse's place among the song's verses, from 0, as the library has them.
     pub verse_index: Option<usize>,
-    // 0 to 1. What is sure enough to act on is the operator window's to say
-    // (FOLLOW_SURE in follow.js).
+    // 0 to 1, for the record: what is not sure enough to act on names no song.
     pub confidence: f32,
     // The last words heard, for the operator to see. Shown, never kept.
     pub heard: String,
@@ -65,8 +76,8 @@ pub struct Microphone {
     pub name: String,
 }
 
-// Until an engine is installed, only the tests make these.
-#[allow(dead_code)]
+// Without an engine, only the tests make these.
+#[cfg_attr(not(feature = "follow"), allow(dead_code))]
 pub enum Heard {
     // Mono, 16,000 samples a second, each from -1 to 1.
     Audio(Vec<f32>),
@@ -84,11 +95,14 @@ pub trait Microphones: Send + Sync {
 
 pub trait Engine: Send {
     // Called with each piece of sound, in order, on a thread of its own, so it
-    // may take its time. None: nothing new to say.
-    fn hear(&mut self, audio: &[f32]) -> Option<Decision>;
+    // may take its time. `behind`: more has come in meanwhile, so it had better
+    // take this in and think only when it has the rest. None: nothing new to
+    // say. An error ends the listening, and the operator is told.
+    fn hear(&mut self, audio: &[f32], behind: bool) -> Result<Option<Decision>, String>;
 }
 
-pub type MakeEngine = Box<dyn Fn() -> Result<Box<dyn Engine>, String> + Send + Sync>;
+// Given the open collection, if there is one: the songs to expect.
+pub type MakeEngine = Box<dyn Fn(Option<i64>) -> Result<Box<dyn Engine>, String> + Send + Sync>;
 
 pub struct Installed {
     pub name: String,
@@ -98,9 +112,17 @@ pub struct Installed {
     pub engine: MakeEngine,
 }
 
-// The engine this build has. The one place to change when there is one.
-fn installed() -> Option<Installed> {
-    None
+// The engine there is, looked for once, when it is first asked after. An error
+// is for the operator to read: there is one, but this computer cannot run it.
+#[cfg(feature = "follow")]
+fn installed() -> Result<Option<Installed>, String> {
+    let library = crate::db::get_db_path();
+    engine::installed(library.parent().unwrap_or(&library))
+}
+
+#[cfg(not(feature = "follow"))]
+fn installed() -> Result<Option<Installed>, String> {
+    Ok(None)
 }
 
 // ---- On and off -------------------------------------------------------------
@@ -120,12 +142,15 @@ pub type Tell = Arc<dyn Fn(Told) + Send + Sync>;
 pub struct State {
     // The engine's name, or None: there is nothing to turn on.
     pub engine: Option<String>,
+    // Why there is none, if there would be on another computer.
+    pub unavailable: Option<String>,
     pub listening: bool,
     pub microphones: Vec<Microphone>,
 }
 
 pub struct Follow {
     installed: Option<Installed>,
+    unavailable: Option<String>,
     inner: Mutex<Inner>,
 }
 
@@ -155,13 +180,18 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 impl Follow {
-    pub fn new(installed: Option<Installed>) -> Self {
-        Follow { installed, inner: Mutex::new(Inner { asked: 0, session: None }) }
+    pub fn new(installed: Result<Option<Installed>, String>) -> Self {
+        let (installed, unavailable) = match installed {
+            Ok(installed) => (installed, None),
+            Err(why) => (None, Some(why)),
+        };
+        Follow { installed, unavailable, inner: Mutex::new(Inner { asked: 0, session: None }) }
     }
 
     pub fn state(&self) -> State {
         State {
             engine: self.installed.as_ref().map(|i| i.name.clone()),
+            unavailable: self.unavailable.clone(),
             listening: lock(&self.inner).session.is_some(),
             microphones: self.installed.as_ref().map(|i| i.microphones.list()).unwrap_or_default(),
         }
@@ -186,7 +216,12 @@ impl Follow {
     }
 
     // Takes as long as the engine takes to load. Starting again starts afresh.
-    pub fn start(self: &Arc<Self>, microphone: Option<&str>, tell: Tell) -> Result<(), String> {
+    pub fn start(
+        self: &Arc<Self>,
+        microphone: Option<&str>,
+        collection: Option<i64>,
+        tell: Tell,
+    ) -> Result<(), String> {
         let installed = self.installed.as_ref().ok_or(NO_ENGINE)?;
         let run = self.supersede();
         if let Some(id) = microphone {
@@ -194,7 +229,7 @@ impl Follow {
                 return Err(NOT_CONNECTED.to_string());
             }
         }
-        let engine = (installed.engine)()?;
+        let engine = (installed.engine)(collection)?;
         if lock(&self.inner).asked != run {
             return Err(OVERTAKEN.to_string());
         }
@@ -245,7 +280,8 @@ impl Follow {
 
 // Sound in, decisions out, until it is turned off or the sound ends: then why.
 fn listen(on: &Mutex<bool>, heard: Receiver<Heard>, mut engine: Box<dyn Engine>, tell: &Tell) -> String {
-    for h in heard {
+    let mut next = heard.recv().ok();
+    while let Some(h) = next {
         // Turned off: what was still waiting to be heard is dropped unheard.
         if !*lock(on) {
             break;
@@ -253,13 +289,19 @@ fn listen(on: &Mutex<bool>, heard: Receiver<Heard>, mut engine: Box<dyn Engine>,
         match h {
             Heard::Lost(why) => return why,
             Heard::Audio(audio) => {
-                if let Some(decision) = engine.hear(&audio) {
+                let waiting = heard.try_recv().ok();
+                let decision = match engine.hear(&audio, matches!(waiting, Some(Heard::Audio(_)))) {
+                    Ok(decision) => decision,
+                    Err(why) => return format!("{ENGINE_FAILED}: {why}"),
+                };
+                if let Some(decision) = decision {
                     let on = lock(on);
                     if !*on {
                         break;
                     }
                     tell(Told::Decision(decision));
                 }
+                next = waiting.or_else(|| heard.recv().ok());
             }
         }
     }
@@ -270,20 +312,28 @@ static FOLLOW: Lazy<Arc<Follow>> = Lazy::new(|| Arc::new(Follow::new(installed()
 
 // ---- Commands for the operator window ---------------------------------------
 
-// On a thread of its own: an engine may take seconds to load, and neither
-// window may freeze meanwhile.
-#[tauri::command]
-pub async fn follow_start(app: tauri::AppHandle, microphone: Option<String>) -> Result<State, String> {
+fn tell_operator<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> Tell {
     use tauri::{Emitter, Manager};
-    let tell: Tell = Arc::new(move |told| {
+    Arc::new(move |told| {
         let Some(operator) = app.get_webview_window("operator") else { return };
         let _ = match told {
             Told::Decision(decision) => operator.emit("follow-decision", decision),
             Told::Stopped(reason) => operator.emit("follow-stopped", serde_json::json!({ "reason": reason })),
         };
-    });
+    })
+}
+
+// On a thread of its own: an engine may take seconds to load, and neither
+// window may freeze meanwhile.
+#[tauri::command]
+pub async fn follow_start(
+    app: tauri::AppHandle,
+    microphone: Option<String>,
+    collection: Option<i64>,
+) -> Result<State, String> {
+    let tell = tell_operator(app);
     tauri::async_runtime::spawn_blocking(move || {
-        FOLLOW.start(microphone.as_deref(), tell)?;
+        FOLLOW.start(microphone.as_deref(), collection, tell)?;
         Ok(FOLLOW.state())
     })
     .await
@@ -353,25 +403,29 @@ mod tests {
     }
 
     const BREAKS: usize = 99;
+    const GIVES_UP: usize = 98;
     struct Parrot;
     impl Engine for Parrot {
-        fn hear(&mut self, audio: &[f32]) -> Option<Decision> {
+        fn hear(&mut self, audio: &[f32], _: bool) -> Result<Option<Decision>, String> {
             let verse = audio[0] as usize;
             assert_ne!(verse, BREAKS, "the engine breaks");
-            Some(decision(verse))
+            if verse == GIVES_UP {
+                return Err("it gives up".into());
+            }
+            Ok(Some(decision(verse)))
         }
     }
 
     fn follow_with(room: &Room, engine: MakeEngine) -> Arc<Follow> {
-        Arc::new(Follow::new(Some(Installed {
+        Arc::new(Follow::new(Ok(Some(Installed {
             name: "Parrot".into(),
             microphones: Box::new(room.clone()),
             engine,
-        })))
+        }))))
     }
 
     fn parrot(room: &Room) -> Arc<Follow> {
-        follow_with(room, Box::new(|| Ok(Box::new(Parrot))))
+        follow_with(room, Box::new(|_| Ok(Box::new(Parrot))))
     }
 
     fn collector() -> (Tell, Receiver<Told>) {
@@ -388,13 +442,14 @@ mod tests {
         assert!(told.recv_timeout(Duration::from_millis(100)).is_err());
     }
 
+    #[cfg(not(feature = "follow"))]
     #[test]
     fn what_ships_has_no_engine_says_so_and_will_not_start() {
         let follow = Arc::new(Follow::new(installed()));
-        let nothing = State { engine: None, listening: false, microphones: vec![] };
+        let nothing = State { engine: None, unavailable: None, listening: false, microphones: vec![] };
         assert_eq!(follow.state(), nothing);
         let (tell, told) = collector();
-        assert_eq!(follow.start(None, tell), Err(NO_ENGINE.to_string()));
+        assert_eq!(follow.start(None, None, tell), Err(NO_ENGINE.to_string()));
         assert_eq!(follow.state(), nothing);
         assert!(told.try_recv().is_err());
         follow.stop();
@@ -420,7 +475,7 @@ mod tests {
         assert_eq!(room.opened(), 0);
 
         let (tell, told) = collector();
-        follow.start(Some("desk"), tell).unwrap();
+        follow.start(Some("desk"), None, tell).unwrap();
         assert!(follow.state().listening);
         assert_eq!(*lock(&room.opened), vec![Some("desk".to_string())]);
         room.sing(0);
@@ -435,7 +490,7 @@ mod tests {
         let room = Room::default();
         let follow = parrot(&room);
         let (tell, told) = collector();
-        follow.start(None, tell).unwrap();
+        follow.start(None, None, tell).unwrap();
         room.sing(0);
         next(&told);
         follow.stop();
@@ -448,17 +503,52 @@ mod tests {
         assert_eq!(room.closed(), 1);
     }
 
+    // So that a slow one can catch up in one go. And it is told the open
+    // collection.
+    #[test]
+    fn the_engine_is_told_when_more_sound_is_already_waiting() {
+        struct Notes(Sender<(usize, bool)>, Arc<Mutex<()>>);
+        impl Engine for Notes {
+            fn hear(&mut self, audio: &[f32], behind: bool) -> Result<Option<Decision>, String> {
+                let _ = self.0.send((audio[0] as usize, behind));
+                drop(lock(&self.1));
+                Ok(None)
+            }
+        }
+        let room = Room::default();
+        let (send, noted) = channel();
+        let send = Mutex::new(send);
+        let busy = Arc::new(Mutex::new(()));
+        let its_busy = busy.clone();
+        let follow = follow_with(
+            &room,
+            Box::new(move |collection| {
+                assert_eq!(collection, Some(5));
+                Ok(Box::new(Notes(lock(&send).clone(), its_busy.clone())))
+            }),
+        );
+        let held = lock(&busy);
+        follow.start(None, Some(5), collector().0).unwrap();
+        room.sing(0);
+        let note = || noted.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert_eq!(note(), (0, false));
+        (1..4).for_each(|i| room.sing(i));
+        drop(held);
+        assert_eq!([note(), note(), note()], [(1, true), (2, true), (3, false)]);
+        follow.stop();
+    }
+
     // The engine is in the middle of a piece of sound when it is turned off.
     #[test]
     fn what_the_engine_was_still_working_out_is_not_told() {
         struct Slow(Sender<()>, Arc<AtomicBool>);
         impl Engine for Slow {
-            fn hear(&mut self, _: &[f32]) -> Option<Decision> {
+            fn hear(&mut self, _: &[f32], _: bool) -> Result<Option<Decision>, String> {
                 let _ = self.0.send(());
                 while !self.1.load(Ordering::SeqCst) {
                     std::thread::sleep(Duration::from_millis(1));
                 }
-                Some(decision(0))
+                Ok(Some(decision(0)))
             }
         }
         let room = Room::default();
@@ -468,10 +558,10 @@ mod tests {
         let its_finish = finish.clone();
         let follow = follow_with(
             &room,
-            Box::new(move || Ok(Box::new(Slow(lock(&send).clone(), its_finish.clone())))),
+            Box::new(move |_| Ok(Box::new(Slow(lock(&send).clone(), its_finish.clone())))),
         );
         let (tell, told) = collector();
-        follow.start(None, tell).unwrap();
+        follow.start(None, None, tell).unwrap();
         room.sing(0);
         working.recv_timeout(Duration::from_secs(5)).unwrap();
         let asked = Instant::now();
@@ -489,14 +579,14 @@ mod tests {
         let (send, wait) = (Mutex::new(send), Mutex::new(wait));
         let follow = follow_with(
             &room,
-            Box::new(move || {
+            Box::new(move |_| {
                 let _ = lock(&send).send(());
                 let _ = lock(&wait).recv();
                 Ok(Box::new(Parrot))
             }),
         );
         let starting = follow.clone();
-        let start = std::thread::spawn(move || starting.start(None, collector().0));
+        let start = std::thread::spawn(move || starting.start(None, None, collector().0));
         loading.recv_timeout(Duration::from_secs(5)).unwrap();
         follow.stop();
         go.send(()).unwrap();
@@ -510,17 +600,22 @@ mod tests {
         let room = Room::default();
         let follow = parrot(&room);
         let (tell, told) = collector();
-        follow.start(None, tell.clone()).unwrap();
+        follow.start(None, None, tell.clone()).unwrap();
         lock(&room.hear).as_ref().unwrap()(Heard::Lost("It was unplugged".into()));
         assert_eq!(next(&told), Told::Stopped("It was unplugged".into()));
         assert!(!follow.state().listening);
         assert_eq!(room.closed(), 1);
 
-        follow.start(None, tell).unwrap();
+        follow.start(None, None, tell.clone()).unwrap();
         room.sing(BREAKS);
         assert_eq!(next(&told), Told::Stopped(ENGINE_FAILED.into()));
         assert!(!follow.state().listening);
         assert_eq!(room.closed(), 2);
+
+        follow.start(None, None, tell).unwrap();
+        room.sing(GIVES_UP);
+        assert_eq!(next(&told), Told::Stopped(format!("{ENGINE_FAILED}: it gives up")));
+        assert_eq!(room.closed(), 3);
     }
 
     #[test]
@@ -528,12 +623,12 @@ mod tests {
         let room = Room::default();
         let follow = parrot(&room);
         let (tell, told) = collector();
-        assert_eq!(follow.start(Some("gone"), tell.clone()), Err(NOT_CONNECTED.to_string()));
+        assert_eq!(follow.start(Some("gone"), None, tell.clone()), Err(NOT_CONNECTED.to_string()));
         assert!(!follow.state().listening);
         assert_eq!(room.opened(), 0);
 
-        follow.start(None, tell.clone()).unwrap();
-        follow.start(Some("desk"), tell).unwrap();
+        follow.start(None, None, tell.clone()).unwrap();
+        follow.start(Some("desk"), None, tell).unwrap();
         assert_eq!((room.opened(), room.closed()), (2, 1), "never two at once");
         room.sing(3);
         assert_eq!(next(&told), Told::Decision(decision(3)));

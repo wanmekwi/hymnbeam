@@ -234,7 +234,7 @@ async function loadSong(songId, { verse = 0, wanted = null, following = false } 
         state.currentVerseIndex = verse;
         buildNavigationOrder();
         state.navPosition = Math.max(0, state.navigationOrder.indexOf(verse));
-        renderSongDisplay();
+        renderSongDisplay({ keepView: following });
         sendToProjector({ following });
         return true;
     } catch (error) {
@@ -329,13 +329,16 @@ function setContentView(view) {
     if (typeof syncPreviewScale === 'function') syncPreviewScale();
 }
 
-function renderSongDisplay() {
+// `keepView`: leave the operator in the Bible or the messages if that is what
+// they have open. The song is drawn all the same, for when they come back.
+function renderSongDisplay({ keepView = false } = {}) {
     if (!state.currentSong) {
         setContentView('placeholder');
         return;
     }
 
-    setContentView('song');
+    const elsewhere = !elements.bibleDisplay.hidden || !elements.messageDisplay.hidden;
+    if (!(keepView && elsewhere)) setContentView('song');
 
     const num = state.currentSong.song_number;
     elements.displayTitle.textContent = num
