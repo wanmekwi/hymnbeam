@@ -60,6 +60,11 @@ FIX={'mar':dict(
     add=[(1202.0,826,1)],       # chorus lost by the big model; its third line is heard 14 s later, as in other passes
     gap=[(608.5,653.4)],        # verses made up on the spot, no slide for them
     start={1574.1:1589.1}),     # reading of the words before singing
+ # made from the big-model transcript alone, before the follower had been run on this service
+ 'jan':dict(
+    drop=[859.2,901.24,1261.0,1587.88,1644.74,1689.22,1768.38,1877.18,2025.88,2088.96,2127.08,2160.4,2284.72,1290.58], # lines sung twice, tags, one spoken line
+    add=[(1279.12,894,0),(1857.0,1055,1)],
+    gap=[(1713.46,0),(1755.82,0),(1795.34,0),(1832.96,0)]), # verses of the psalm the library does not have
 }
 def fix(svc,tr):
     f=FIX.get(svc)

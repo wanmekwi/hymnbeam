@@ -1,0 +1,19 @@
+[package]
+name = "hymnbeam-engine"
+version = "0.0.0"
+description = "Research: on-device listening engine for HymnBeam. Not part of the app build."
+edition = "2021"
+license = "MIT"
+publish = false
+
+[dependencies]
+whisper-rs = "0.16"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[profile.release]
+debug = false
+
+# Standalone: never a member of the app's crate.
+[workspace]

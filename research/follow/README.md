@@ -12,6 +12,8 @@ folder named by `FOLLOW_DATA`: `songs.json` (a library export), `wav/<service>.w
 | `match.py` | Which song do these misheard words belong to? |
 | `follow.py` | Where in the song are we? Belief over slide, place in slide and verse length, with a slide-order prior |
 | `drive.py` | The live loop: text in, slide decisions out. Uses only what was heard up to each moment |
+| `sing.py` | Are people singing? Song slides change only while they are |
+| `bible.py` | Which Bible verse was announced or is being read? |
 | `ref.py`, `score.py` | Reference verse times (with a list of corrections by hand, `FIX`), and the score |
 
 Scores: *on time* = the right slide is up 1.5 s after a verse's first word. *Wrong slide* = a slide chosen that
@@ -26,14 +28,19 @@ is not the one being sung within 3 s either side.
 | `jan` | 18 Jan 2026 | Check only: never tune on it, never read its errors to fix them |
 | later services | not received | Final score only |
 
-Results on `mar` (tuned on), slide up 1.0 s after the decision, 24 Dec 2026:
+## Results, 24 Dec 2026
 
-| | On time | Right slide, of singing time | Wrong slides |
-|---|---|---|---|
-| First tracker, first reference | 12 of 34 | 65% | 10 |
-| First tracker, corrected reference | 10 of 31 | 66% | 10 |
-| Second tracker, first reference | 25 of 34 | 77% | 9 |
-| Second tracker, corrected reference | 24 of 31 | 82% | 9 |
+Slide up 1.0 s after the decision, corrected reference (`FIX` in `ref.py`), no order of service given.
 
-`need` in `drive.py` trades the two: 0.7 gives 17 of 31 on time with 4 wrong slides. `aug` is labelled but has not
-been scored with live-style hearing yet.
+| Service | Status | On time | Real slide changes on time | Right slide, of singing time | Wrong slides |
+|---|---|---|---|---|---|
+| `mar` | tuned on | 24 of 31 | 21 of 28 | 81% | 9 |
+| `aug` | tuned on | 26 of 47 | 24 of 44 | 80% | 5 |
+| `jan` | **untouched, first run** | **16 of 25** | **5 of 12** | **65%** | **5** |
+
+*Real slide changes* leaves out a verse sung again while its slide is already up, which cannot be missed. `jan`'s
+verse times were corrected from the big-model transcript alone, before the follower had been run on it.
+
+Earlier: the first tracker had 10 of 31 on `mar` and 18 of 47 on `aug`; the second had 24 of 31 and, before it had been
+tuned on `aug` at all, 21 of 47 there. Slides changed while nobody was singing, over whole services: 66 and 57 before
+the singing gate, 1 and 5 with it. No setting yet gets below one wrong slide a service.
