@@ -59,16 +59,29 @@ Same windows of 6 s, singing only, right slide of the song (chance is 14-50%):
 | Lyrics against the sound | 80% | 80% |
 | New slide recognised 2 s after its first word: words / sound | 36% / 68% | 30% / 85% |
 
-Follower, no order of service, 1.0 s delay. `mar` and `aug` were both used to choose the settings:
+The sound now does three things: it follows the song, it must agree before a new song is shown (and may start one before
+the words do), and it tells a turn that was *heard* from one that is only *foreseen*. An old computer must keep up, so a
+pass scores at most 15 pieces (8 to 10 on average): the likeliest first, the others in turn.
 
-| | On time | Real slide changes | Right slide, of singing time | Wrong slides |
-|---|---|---|---|---|
-| `mar`, words only | 24 of 31 | 21 of 28 | 81% | 9 |
-| `mar`, with `--fit` | 23 of 31 | 20 of 28 | 83% | 10 |
-| `aug`, words only | 26 of 47 | 24 of 44 | 80% | 5 |
-| `aug`, with `--fit` | 37 of 47 | 34 of 44 | 87% | 6 |
+One setting says how careful to be: `guess`, how sure a turn must be before the new slide has been heard
+(`check.py --fit guess=.7`). No order of service, 1.0 s delay, words by `base.en`, 24 Dec 2026. *Seen* = right slide up
+within 4 s of the first word. Both services were used for tuning:
 
-With settings chosen on `mar` alone, `aug` had 33 on time, 88% right and 14 wrong slides. Not yet run on `jan`.
+| | `mar` on time (of 31) | seen (of 34) | wrong slides | `aug` on time (of 47) | seen (of 49) | wrong slides |
+|---|---|---|---|---|---|---|
+| Words only | 24 | | 9 | 26 | | 5 |
+| `guess=0` | 22 | 23 | 5 | 37 | 39 | 12 |
+| `guess=.5` (default) | 21 | 23 | 5 | 36 | 39 | 9 |
+| `guess=.6` | 16 | 22 | 4 | 29 | 36 | 7 |
+| `guess=.7` | 15 | 22 | 3 | 23 | 35 | 4 |
+| `guess=.75` | 12 | 21 | 2 | 16 | 34 | 3 |
+| `guess=.8` | 12 | 21 | 1 | 10 | 33 | 2 |
+
+Five of `aug`'s wrong slides at `guess=.5` fall between 11:25 and 12:29, where the reference says nobody sings but the
+sound says otherwise.
+
+Settings chosen on one service, scored on the other: `mar` to `aug` 36 on time, 11 wrong; `aug` to `mar` 21 on time,
+5 wrong. Fit with `tiny.en`: 35 and 12, 22 and 4.
 
 ## Bible verses (`bible.py`), 24 Dec 2026
 
@@ -87,3 +100,8 @@ are judged only by words said since it began, and going back within a chapter ne
 Both services were tuned on. Words can only be placed to about a second, and decoding time is not included. No verse
 was put up in 36 minutes of hymns, gate on or off; but with perfectly heard lyrics and no gate 30 of 375 library songs
 would have put one up, so the gate must stay. The verse labels come from transcripts; nobody has checked them by ear.
+
+**Untouched service.** `jan` (1.49 h of speech) was then run once, with everything frozen, against labels made beforehand
+by someone who had not seen the detector's output: 34 of 34 verses read aloud, 18 of 18 announced verses, 3 of 4 chapters
+announced alone, 2 false verses (1.3 an hour), none during singing. Verses quoted from memory: 3 of 13. The readings
+cluster in a few passages, so 34 of 34 says less than it seems to. `jan` is now used up as a blind test for verses.

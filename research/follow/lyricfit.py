@@ -1,92 +1,113 @@
 """How well do the known lyrics fit the sound itself? (instead of: which words did Whisper write?)
 
-The sound of the last 6 s goes through Whisper's encoder once. The decoder is then given short pieces of the song's
-lyrics and we read how likely it finds each token. The same pieces are scored against unrelated singing beforehand;
-the difference is what this sound says, with the language model's own taste taken out:
+The sound of the last 6 s goes through Whisper's encoder once. The decoder is then given short pieces of lyrics and
+we read how likely it finds each token. The same pieces are scored against unrelated singing beforehand; the
+difference is what this sound says, with the language model's own taste taken out:
     fit(piece up to word w) = sum over tokens of  log P(token | this sound) - mean log P(token | other singing)
 Pieces: every two lines of every slide, and the last line of one slide followed by the first of another.
 
-The scoring itself is research/engine/fit (FIT_BIN, FIT_MODEL). Results are kept in FOLLOW_DATA/out/<service>.fit.pkl.
-lyricfit.py <service>...  prints what the follower does with and without it."""
-import os,sys,re,json,pickle,random,subprocess,tempfile,functools,numpy as np
-from drive import *
-OUT=os.environ['FOLLOW_DATA']+'/out/'; WAV=os.environ['FOLLOW_DATA']+'/wav/'; WIN=6
+A pass may score only a few pieces (an old computer needs about 15-50 ms for each), so Fit picks them: first those
+the follower thinks are being sung now, then the others in turn, so that a wrong belief is found out.
+
+The scoring itself is research/engine/fit (FIT_BIN, FIT_MODEL). Results are kept in FOLLOW_DATA/out/fit/."""
+import os,re,pickle,random,subprocess,functools,collections,numpy as np
+from follow import *
+OUT=os.environ['FOLLOW_DATA']+'/out/fit/'; WAV=os.environ['FOLLOW_DATA']+'/wav/'
+@functools.lru_cache(None)
+def lines(i): return [[re.sub(r'\s+',' ',l).strip() for l in v['text'].split('\n') if W(l)] or ['la'] for v in songs[i]['verses']]
 @functools.lru_cache(None)
 def pieces(i):
     """[(kind, slide, line or next slide, text)]"""
-    L=[[re.sub(r'\s+',' ',l).strip() for l in v['text'].split('\n') if W(l)] or ['la'] for v in songs[i]['verses']]
-    # a one-line slide is sung over and over
+    L=lines(i)                                   # a one-line slide is sung over and over
     o=[('line',k,j,' '.join(ls[j:j+2]) if len(ls)>1 else ls[0]+' '+ls[0]) for k,ls in enumerate(L) for j in range(len(ls))]
-    return o+[('cross',a,b,L[a][-1]+' '+L[b][0]) for a in range(len(L)) for b in range(len(L))]
-class Fit:
-    """use: run(rows,fit=Fit(service)); clip bounds what one token can say.
-    near: score only slides the follower thinks at least this likely, now or next (0 = the whole song)"""
-    def __init__(s,svc,clip=3.,near=.03,miss=None,lost=10.):
-        s.lost=lost; s.svc=svc; s.clip=clip; s.near=near; s.miss=miss; s.asked=[]
-        f=OUT+svc+'.fit.pkl'; s.D=pickle.load(open(f,'rb')) if os.path.exists(f) else dict(lens={},base={},rows={})
-    def save(s): pickle.dump(s.D,open(OUT+s.svc+'.fit.pkl','wb'))
-    def score(s,jobs):
-        """jobs: [(wav file, end time, song)] -> token log-probabilities, all pieces of the song end to end"""
-        with tempfile.TemporaryDirectory(dir=OUT) as d:
-            ids=sorted({i for _,_,i in jobs}); open(d+'/p','w').writelines(f'{i}\t{p[3]}\n' for i in ids for p in pieces(i))
-            open(d+'/w','w').writelines(f'{w}\t{t}\t{i}\n' for w,t,i in jobs)
-            subprocess.run([os.environ['FIT_BIN'],os.environ['FIT_MODEL'],'384',os.environ.get('FIT_THREADS','3'),'448',d+'/p',d+'/w',d+'/o',d+'/k'],check=True)
-            for i in ids: s.D['lens'][i]=[]
-            for l in open(d+'/k'): i,x=l.rstrip('\n').split('\t'); s.D['lens'][int(i)].append(list(map(int,x.split())))
-            o=np.fromfile(d+'/o','f4'); n={i:sum(map(len,s.D['lens'][i])) for i in ids}
-        return np.split(o,np.cumsum([n[i] for _,_,i in jobs])[:-1])
-    def fill(s,want,other):
-        """score what is missing. other: [(wav, end time)] of unrelated singing, for the baseline"""
-        ids=sorted({i for _,i in want}-set(s.D['base']))
-        if ids:
-            r=s.score([(w,t,i) for i in ids for w,t in other]); m=len(other)
-            for a,i in enumerate(ids): s.D['base'][i]=np.mean(r[a*m:a*m+m],0)
-        want=[x for x in want if x not in s.D['rows']]
-        if want:
-            for x,r in zip(want,s.score([(f'{WAV}{s.svc}.wav',t,i) for t,i in want])): s.D['rows'][x]=r
-        s.save()
-    @functools.lru_cache(None)
-    def prep(s,i):
-        """for each piece: the word of the song that each token ends in"""
-        so=Song(i); o=[]; at=0
-        for (kind,a,b,tx),lens in zip(pieces(i),s.D['lens'][i]):
-            L=[l for l in (W(x) for x in songs[i]['verses'][a]['text'].split('\n')) if l] or [['la']]
-            raw=(' '+tx).encode(); n=[max(1,len(W(raw[:e].decode(errors='ignore')))) for e in np.cumsum(lens)]
-            if kind=='line':
-                p=so.start[a]+sum(map(len,L[:b])); wd=[min(p+(x-1)%len(L[0]) if len(L)==1 else p+x-1,so.end[a]) for x in n]
-            else: m=len(L[-1]); wd=[max(so.start[a],so.end[a]-m+x) if x<=m else min(so.start[b]+x-m-1,so.end[b]) for x in n]
-            o.append((kind,a,b,np.array(wd),slice(at,at+len(lens)))); at+=len(lens)
-        return o,so.n
-    def __call__(s,t,q):
-        x=s.D['rows'].get((t,q.i)); ok=None
-        if s.near:
-            p=q.slide(); p=p/p.sum(); nx=q.order().T@p; on={k for k in range(q.K) if p[k]>s.near or nx[k]>s.near}; top={int(k) for k in np.argsort(-p)[:2] if p[k]>.1}
-            ok=lambda kind,a,b: a in on if kind=='line' else a in top and b in on and a!=b
-        if x is None:
-            if s.miss is not None: s.miss.add((t,q.i))
-            return None
-        o,n=s.prep(q.i); y=s.D['base'][q.i]; E=np.zeros(n); c=0
-        for part in ((True,False) if ok else (False,)):        # likely pieces first; the rest only if none of them fits
-            for kind,a,b,wd,sl in o:
-                if ok and ok(kind,a,b)!=part: continue
-                np.maximum.at(E,wd,np.cumsum(np.clip(x[sl]-y[sl],-s.clip,s.clip))); c+=1
-            if E.max()>=s.lost: break
-        s.asked.append(c); return E
-def follow(svc,rows,other,**kw):
-    """run the follower with this evidence, scoring whatever it asks for that is not there yet"""
-    a={k:kw.pop(k) for k in ('clip','near','lost') if k in kw}
-    while True:
-        miss=set(); f=Fit(svc,miss=miss,**a); l=run(rows,fit=f,**kw)
-        if not miss: return l,f
-        # a song just taken up is followed second by second until it is dropped: ask for a stretch at once
-        f.fill(sorted({(d['t'],i) for t,i in miss for d in rows if t<=d['t']<t+20}|miss),other)
-def others(svc,SEG,n=4):
-    """unrelated singing: a few places in each song of another service"""
+    return o+[('cross',a,b,L[a][-1]+' '+L[b][0]) for a in range(len(L)) for b in range(len(L)) if a!=b]
+def others(svc,seg,n=4):
+    """unrelated singing, for the baseline: a few places in each song of another service. seg: score.SEG"""
     R=random.Random(5); o='aug' if svc!='aug' else 'mar'
-    return [(f'{WAV}{o}.wav',round(R.uniform(a+20,b-10),1)) for a,b,_ in SEG[o] for _ in range(n)]
-if __name__=='__main__':
-    from score import *
-    for svc in sys.argv[1:]:
-        tr=truth(svc);rows=gate(load(svc),svc);plan=[t if isinstance(t,int) else find(t) for _,_,t in SEG[svc]]
-        for name,p in (('no list',()),('list',plan)):
-            print(svc,name,'text only',evaluate(run(rows,plan=p),tr)[0]); print(svc,name,'with fit ',evaluate(follow(svc,rows,others(svc,SEG),plan=p)[0],tr)[0])
+    return [(f'{WAV}{o}.wav',round(R.uniform(a+20,b-10),1)) for a,b,_ in seg[o] for _ in range(n)]
+class Ear:
+    """token scores of texts against windows of one service, worked out once and kept on disk"""
+    def __init__(s,svc,other,tag=None):
+        s.svc=svc; s.other=other; s.tag=tag or os.path.basename(os.environ['FIT_MODEL']).split('.')[0]; s.file=f'{OUT}{svc}.{s.tag}.pkl'; s.p=None; s.new=0; s.later=False; s.want={}
+        s.len,s.base,s.rows=pickle.load(open(s.file,'rb')) if os.path.exists(s.file) else ({},{},{})
+    def ask(s,wav,t,texts):
+        if s.p is None: s.p=subprocess.Popen([os.environ['FIT_BIN'],os.environ['FIT_MODEL'],os.environ.get('FIT_THREADS','2')],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True)
+        s.p.stdin.write('\t'.join([wav,str(t),*texts])+'\n'); s.p.stdin.flush(); o=[]
+        for x in texts:
+            a,b=s.p.stdout.readline().split(); s.len[x]=list(map(int,a.split(','))); o.append(np.array(b.split(','),'f4'))
+        return o
+    def __call__(s,t,texts):
+        texts=list(dict.fromkeys(texts))
+        if s.later:                                            # only note what is missing; fill() scores it in one go
+            d=s.rows.get(t,{}); m=[x for x in texts if x not in d or x not in s.base]
+            if m: s.want.setdefault(t,set()).update(m)
+            return {x:d[x]-s.base[x] for x in texts if x in d and x in s.base}
+        b=[x for x in texts if x not in s.base]
+        if b:
+            r=[s.ask(w,q,b) for w,q in s.other]
+            for a,x in enumerate(b): s.base[x]=np.mean([y[a] for y in r],0)
+        d=s.rows.setdefault(t,{}); n=[x for x in texts if x not in d]
+        if n:
+            for x,y in zip(n,s.ask(f'{WAV}{s.svc}.wav',t,n)): d[x]=y
+        s.new+=len(b)+len(n)
+        return {x:d[x]-s.base[x] for x in texts}
+    def fill(s,part=48):
+        """score everything noted while later was set; returns how many were missing"""
+        b=sorted({x for v in s.want.values() for x in v if x not in s.base}); n=sum(map(len,s.want.values()))
+        for a in range(0,len(b),part):
+            q=b[a:a+part]; y=[s.ask(w,t,q) for w,t in s.other]
+            for j,x in enumerate(q): s.base[x]=np.mean([v[j] for v in y],0)
+        for t in sorted(s.want):
+            d=s.rows.setdefault(t,{}); q=sorted(x for x in s.want[t] if x not in d)
+            for a in range(0,len(q),part): d.update(zip(q[a:a+part],s.ask(f'{WAV}{s.svc}.wav',t,q[a:a+part])))
+        s.want={}; s.new+=n; return n
+    def save(s):
+        if s.p: s.p.stdin.close(); s.p.wait(); s.p=None
+        if s.new: os.makedirs(OUT,exist_ok=True); pickle.dump((s.len,s.base,s.rows),open(s.file+'~','wb')); os.replace(s.file+'~',s.file); s.new=0
+class Fit:
+    """what the follower asks of the ear, within a budget. likely: pieces that go to the best guesses each pass;
+    turn: pieces that go round the rest; when nothing fitted last time, more go round (up to most)"""
+    clip=3.; lost=10.
+    def __init__(s,ear,likely=6,turn=2,most=15): s.ear=ear; s.likely,s.turn,s.most=likely,turn,most; s.spent=[]; s.used=set(); s.best=99; s.round=collections.Counter()
+    def begin(s,t): s.t=t; s.spent.append(0)
+    def score(s,texts):
+        """cumulative fit after each token. A text never used before costs double: its baseline (one window live)"""
+        texts=list(dict.fromkeys(texts)); s.spent[-1]+=len(texts)+len(set(texts)-s.used); s.used|=set(texts)
+        return {x:np.cumsum(np.clip(y,-s.clip,s.clip)) for x,y in s.ear(s.t,texts).items()}
+    def whole(s,i,h,room):
+        """how well does any likely piece of song i fit now? Its opening, its chorus, and where the words heard point"""
+        P=pieces(i); so=song(i); ch=[k for k in range(so.K) if 'chorus' in so.lab[k].lower()][:1]
+        pick=[c for c,p in enumerate(P) if p[0]=='line' and p[2]==0 and p[1] in [0]+ch]
+        if len(h)>1:
+            e=track(i).ends(h); w=int(e.argmax())
+            if e[w]>1: pick.insert(0,[c for c,p in enumerate(P) if p[0]=='line' and p[1]==so.sl[w] and so.start[p[1]]+sum(len(W(l)) for l in lines(i)[p[1]][:max(0,p[2])])<=w-1 or p[0]=='line' and p[1]==so.sl[w] and p[2]==0][-1])
+        tx=[]; c=0
+        for a in dict.fromkeys(P[a][3] for a in pick):
+            c+=1 if a in s.used else 2
+            if c<=room: tx.append(a)
+        z=s.score(tx) if tx else {}; return max([float(v.max()) for v in z.values()],default=None)
+    @functools.lru_cache(None)
+    def where(s,i,c):
+        """the word of the song that each token of piece c ends in"""
+        kind,a,b,tx=pieces(i)[c]; so=song(i); L=[W(l) or ['la'] for l in lines(i)[a]]; raw=(' '+tx).encode()
+        n=[max(1,len(W(raw[:e].decode(errors='ignore')))) for e in np.cumsum(s.ear.len[tx])]
+        if kind=='line':
+            p=so.start[a]+sum(map(len,L[:b])); return np.array([min(p+(x-1)%len(L[0]) if len(L)==1 else p+x-1,so.end[a]) for x in n])
+        m=len(L[-1]); return np.array([max(so.start[a],so.end[a]-m+x) if x<=m else min(so.start[b]+x-m-1,so.end[b]) for x in n])
+    def follow(s,q):
+        """evidence for each word of the song that track q follows"""
+        P=pieces(q.i); w=q.expect(); o=list(np.argsort(-w)); lost=s.best<s.lost; left=s.most-s.spent[-1]
+        n=min(s.likely,left); pick=[c for c in o[:n] if w[c]>.01]; rest=[c for c in range(len(P)) if c not in pick]
+        m=min(len(rest),left-len(pick) if lost else min(s.turn,left-len(pick)))
+        if m>0: r=s.round[q.i]; pick+=[rest[(r+a)%len(rest)] for a in range(m)]; s.round[q.i]=(r+m)%len(rest)
+        c=0; o=pick; pick=[]                                    # stay within the budget, new texts counted twice
+        for a in o:
+            c+=1 if P[a][3] in s.used else 2
+            if c<=left: pick.append(a)
+        E=np.zeros(q.n); z=s.score([P[c][3] for c in pick]) if pick else {}
+        for c in [c for c in pick if P[c][3] in z]: np.maximum.at(E,s.where(q.i,c),z[P[c][3]])
+        s.best=E.max(); return E
+@functools.lru_cache(None)
+def song(i): return Song(i)
+@functools.lru_cache(None)
+def track(i): return Track(i)
