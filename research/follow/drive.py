@@ -35,7 +35,7 @@ def twin(a,b):
 def plain(i):
     """share of a song's words that other library songs use too: breaks ties between a song and its bilingual copy"""
     w=[x for x in G[i] if isinstance(x,str)]; return sum(df[x]>=5 for x in w)/max(1,len(w))
-P0=dict(fade=.9,ffade=.75,bagw=.08,on=5.,ratio=1.5,beat=1.3,plus=.5,first=2,next=2,need=.42,vague=.42,over=.7,words=2,jump=.6,back=.7,settle=6,mute=8,lead=.6,hold=30,replay=14,
+P0=dict(fade=.9,ffade=.75,bagw=.08,on=5.,ratio=1.5,beat=1.3,plus=.5,first=2,next=2,need=.42,vague=.42,over=.7,words=2,jump=.6,fitjump=.9,back=.7,settle=6,mute=8,lead=.6,hold=30,replay=14,
         linger=10,fast=14,rest=10,memo=30,soon=1.6,plan=1.3,done=1.3)
 class Spotter:
     """Which song? Word overlap picks a few candidates; lining the heard words up with each one's lyrics decides.
@@ -71,8 +71,9 @@ class Spotter:
         else: ok=a!=cur and s.S[a]*o[a]>.8*P['on'] and v>P['beat']*max(alt,s.F[cur])+P['plus']
         s.n=s.n+1 if ok and a==s.who else int(ok); s.who=a
         return a if ok and s.n>=(P['first'] if cur is None else P['next']) else None
-def run(rows,lat=1.0,verbose=0,P={},T={},plan=()):
-    """plan: songs of the order of service, if known (places in the library). d['sing'], if there, gates every change"""
+def run(rows,lat=1.0,verbose=0,P={},T={},plan=(),fit=None):
+    """plan: songs of the order of service, if known (places in the library). d['sing'], if there, gates every change.
+    fit(t,track): lyrics of the song we follow, scored against the sound of the last seconds (lyricfit.py)"""
     P={**P0,**P}; sp=Spotter(P,plan); cur=None;told=None;shown=None;before=None;turned=0;log=[];last=None
     hist=collections.deque(maxlen=P['replay']);loud=0;still=0;mute=0;turn=None;seen=set();pace=collections.deque(maxlen=8);off=P['rest'];on=0
     for d in rows:
@@ -103,12 +104,12 @@ def run(rows,lat=1.0,verbose=0,P={},T={},plan=()):
         if still>=3 or not singing:                            # nobody is singing, so nothing moves
             if turn is not None: cur.restart()
             turn=None
-        else: turn=cur.quiet<P['hold'] and mute<P['mute']; cur.hear(d['text'],dt,turn)
+        else: turn=cur.quiet<P['hold'] and mute<P['mute']; cur.hear(d['text'],dt,turn,fit and fit(t,cur))
         if not singing: continue
         pr=cur.slide()/cur.slide().sum() if turn is None else cur.ahead(lat+P['lead'],turn)
         k=int(pr.argmax()); new=(cur.i,k); need=P['need']
         if shown and shown[0]==cur.i:                          # the usual next slide needs little proof, an unclear order more, a jump most
-            o=cur.order()[shown[1],k]; need=P['need'] if o>.65 else P['vague'] if o>=.3 else P['jump']
+            o=cur.order()[shown[1],k]; need=P['need'] if o>.65 else P['vague'] if o>=.3 else P['fitjump' if fit else 'jump']
             if max(cur.verses) in seen and k not in cur.ch: need=max(need,P['over'])   # all verses sung: it may just end
             if cur.on==shown[1]!=k and cur.left>=P['words']: need=2.    # words well before the end of this slide were just heard
         if new==before and t-turned<P['settle']: need=max(need,P['back'])      # no flapping

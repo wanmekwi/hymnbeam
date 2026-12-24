@@ -1,0 +1,13 @@
+[package]
+name = "hymnbeam-fit"
+version = "0.0.0"
+description = "Research: how well known lyrics fit the sound. Run setup.sh first."
+edition = "2021"
+license = "MIT"
+publish = false
+
+[dependencies]
+whisper-rs-sys = { path = "target/whisper-rs-sys-0.15.0" }
+
+# Standalone: never a member of the app's crate.
+[workspace]

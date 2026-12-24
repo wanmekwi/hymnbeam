@@ -47,7 +47,7 @@ def dedup(h):
 FILL=set('oh ooh o ah yeah yes hey amen hallelujah you uh whoa'.split())
 NB=48                                   # steps per verse
 DUR=np.exp(np.linspace(np.log(8),np.log(50),37))   # verse lengths considered, s
-T0=dict(dmean=27.,dsig=.25,alpha=.6,sig=.07,lag=1.2,wait=.08,leak=.004,jit=.6,learn=.5,junk=.4,skip=.3,start=.8,jw=.3,top=.4,supp=.45,mix=.07)
+T0=dict(dmean=27.,dsig=.25,alpha=.6,sig=.07,lag=1.2,wait=.08,leak=.004,jit=.6,learn=.5,junk=.4,skip=.3,start=.8,jw=.3,top=.4,supp=.45,mix=.07,fit=.3,fitlow=6.,fitcap=20.,fitown=20.)
 @functools.lru_cache(64)
 def steps(dt):
     """for each verse length: where each place moves to in dt seconds, inside the slide (A) or past its end (O)"""
@@ -152,11 +152,13 @@ class Track(Song):
         l=T['leak']*dt; tot=(nb.sum((0,1))+s.w8.sum(0)); nb*=1-l; s.w8*=1-l
         nb[:,0]+=.5*l/s.K*tot; nb+=.5*l/s.K/NB*tot
         s.b=nb
-    def hear(s,text,dt,turn=True):
+    def hear(s,text,dt,turn=True,fit=None):
+        """fit: per word of the song, how well the lyrics up to it fit the sound (lyricfit.py), if known"""
         T=s.T; s.move(dt,turn); h=dedup([x for x in W(text) if x not in FILL or x in s.vocab])[-16:]
-        s.sup=0
-        if len(h)>=2:
-            E=s.ends(h); s.sup=E.max()/max(3,len(h)); 
+        s.sup=0; E=s.ends(h) if len(h)>=2 else np.zeros(s.n); some=len(h)>=2 or fit is not None
+        if some:
+            s.sup=E.max()/max(3,len(h))
+            if fit is not None: E=E+T['fit']*np.clip(fit-T['fitlow'],0,T['fitcap'])
             # places reach a little below 0 so that the delay of hearing can be taken off per verse length
             X=(np.arange(-NB//2,NB)+.5)/NB; L=np.empty((s.K,len(X)))
             for k in range(s.K):
@@ -175,8 +177,9 @@ class Track(Song):
             z=s.b.sum()+s.w8.sum(); s.b/=z; s.w8/=z
         q=s.b.sum((1,2))+s.w8.sum(1); k=int(q.argmax())
         own=s.ends(h)[s.start[k]:s.end[k]+1].max()/max(3,len(h)) if len(h)>=2 else 0
+        if fit is not None: own=max(own,fit[s.start[k]:s.end[k]+1].max()/T['fitown']*T['supp'])
         s.left=0; s.on=k                              # words of slide k still to come after the last one heard, if heard well
-        if own>T['supp']: e=s.ends(h)[s.start[k]:s.end[k]+1]; s.left=len(e)-1-int(np.flatnonzero(e>=e.max()-.3)[-1])
+        if own>T['supp']: e=E[s.start[k]:s.end[k]+1]; s.left=len(e)-1-int(np.flatnonzero(e>=e.max()-.3)[-1])
         s.quiet=0 if own>T['supp'] else s.quiet+dt          # how long since we heard words of the slide we believe in
         s.clock+=dt
         if q[k]>.8 and k not in s.ch: s.lastv=k

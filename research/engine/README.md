@@ -18,3 +18,12 @@ Models, recordings and output stay outside the repo; `out.tsv` holds a transcrip
 
 Model: FUTO's `base.en` (Apache-2.0), fine-tuned so the encoder can be shortened (`audio_ctx`) without the
 decoder looping: https://github.com/futo-org/whisper-acft
+
+## `fit/`: known lyrics against the sound
+
+Scores given lyrics instead of writing down words; `../follow/lyricfit.py` uses it. whisper.cpp has no public way to
+force-decode many texts in one batch, so `whisper-fit.patch` adds two functions to it.
+
+```
+cd fit && ./setup.sh && cargo build --release     # setup.sh downloads whisper-rs-sys into target/ and patches it
+```

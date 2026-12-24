@@ -1,0 +1,96 @@
+--- x/whisper.cpp/include/whisper.h
++++ x/whisper.cpp/include/whisper.h
+@@ -739,3 +739,16 @@
+ #endif
+ 
+ #endif
++
++// HymnBeam: known text against sound
++#ifdef __cplusplus
++extern "C" {
++#endif
++// Encodes up to 30 s of 16 kHz sound with a shortened encoder (audio_ctx positions of 20 ms).
++WHISPER_API int whisper_fit_encode(struct whisper_context * ctx, struct whisper_state * state, const float * pcm, int n, int audio_ctx, int n_threads);
++// Forced decoding of n_spans token lists (laid end to end in tokens) against the sound last encoded.
++// out gets the log-probability of every token. At most batch_max tokens (<= 448) go through at once.
++WHISPER_API int whisper_fit_score(struct whisper_context * ctx, struct whisper_state * state, const whisper_token * tokens, const int * lens, int n_spans, int batch_max, int n_threads, float * out);
++#ifdef __cplusplus
++}
++#endif
+--- x/whisper.cpp/src/whisper.cpp
++++ x/whisper.cpp/src/whisper.cpp
+@@ -9001,3 +9001,74 @@
+     fputs(text, stderr);
+     fflush(stderr);
+ }
++
++// HymnBeam: known text against sound
++int whisper_fit_encode(struct whisper_context * ctx, struct whisper_state * state, const float * pcm, int n, int audio_ctx, int n_threads) {
++    std::vector<float> x(pcm, pcm + n);
++    x.resize(n + WHISPER_SAMPLE_RATE, 0.0f);
++    if (whisper_pcm_to_mel_with_state(ctx, state, x.data(), (int) x.size(), n_threads) != 0) return -1;
++    state->exp_n_audio_ctx = audio_ctx;
++    return whisper_encode_with_state(ctx, state, 0, n_threads);
++}
++
++// log(sum(exp(x))) with a polynomial exp that compilers can vectorise
++static float whisper_fit_logsumexp(const float * x, int n) {
++    float m = x[0];
++    for (int i = 1; i < n; ++i) m = x[i] > m ? x[i] : m;
++    float s = 0;
++    float acc[16] = {0};
++    int i = 0;
++    for (; i + 16 <= n; i += 16) {
++        for (int j = 0; j < 16; ++j) {
++            float v = x[i + j] - m;
++            v = v < -20.0f ? -20.0f : v;            // under 2e-9 of the largest: does not matter
++            v = 1.0f + v*(1.0f/256.0f)*(1.0f + v*(0.5f/256.0f)*(1.0f + v*(1.0f/768.0f)));
++            v *= v; v *= v; v *= v; v *= v; v *= v; v *= v; v *= v; v *= v;
++            acc[j] += v;
++        }
++    }
++    for (int j = 0; j < 16; ++j) s += acc[j];
++    for (; i < n; ++i) s += expf(x[i] - m);
++    return m + logf(s);
++}
++
++int whisper_fit_score(struct whisper_context * ctx, struct whisper_state * state, const whisper_token * tokens, const int * lens, int n_spans, int batch_max, int n_threads, float * out) {
++    const int n_vocab = ctx->model.hparams.n_vocab;
++    batch_max = std::min(batch_max, ctx->model.hparams.n_text_ctx);
++    auto & b = state->batch;
++    std::vector<whisper_token> next;                 // token whose log-probability each position gives, or -1
++    std::vector<float> lp;
++    auto flush = [&]() -> bool {
++        if (b.n_tokens == 0) return true;
++        whisper_kv_cache_clear(state->kv_self);
++        if (!whisper_decode_internal(*ctx, *state, b, n_threads, false, nullptr, nullptr)) return false;
++        const float * L = state->logits.data();
++        lp.assign(b.n_tokens, 0.0f);
++        auto work = [&](int a, int step) {
++            for (int i = a; i < b.n_tokens; i += step) {
++                if (next[i] >= 0) lp[i] = L[(size_t) i*n_vocab + next[i]] - whisper_fit_logsumexp(L + (size_t) i*n_vocab, n_vocab);
++            }
++        };
++        std::vector<std::thread> th;
++        for (int t = 1; t < n_threads; ++t) th.emplace_back(work, t, n_threads);
++        work(0, n_threads);
++        for (auto & t : th) t.join();
++        for (int i = 0; i < b.n_tokens; ++i) if (next[i] >= 0) *out++ = lp[i];
++        b.n_tokens = 0; next.clear();
++        return true;
++    };
++    b.n_tokens = 0;
++    for (int s = 0; s < n_spans; tokens += lens[s], ++s) {
++        const int n = lens[s] + 1;                   // <sot> <notimestamps> text, without the last token
++        if (n > batch_max) return -2;
++        if (b.n_tokens + n > batch_max && !flush()) return -1;
++        for (int i = 0; i < n; ++i) {
++            const int k = b.n_tokens++;
++            b.token[k] = i == 0 ? whisper_token_sot(ctx) : i == 1 ? whisper_token_not(ctx) : tokens[i - 2];
++            b.pos[k] = i; b.n_seq_id[k] = 1; b.seq_id[k][0] = s;
++            b.logits[k] = i > 0;
++            next.push_back(i > 0 ? tokens[i - 1] : -1);
++        }
++    }
++    return flush() ? 0 : -1;
++}

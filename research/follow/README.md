@@ -12,6 +12,7 @@ folder named by `FOLLOW_DATA`: `songs.json` (a library export), `wav/<service>.w
 | `match.py` | Which song do these misheard words belong to? |
 | `follow.py` | Where in the song are we? Belief over slide, place in slide and verse length, with a slide-order prior |
 | `drive.py` | The live loop: text in, slide decisions out. Uses only what was heard up to each moment |
+| `lyricfit.py` | How well do the known lyrics fit the sound itself? Extra evidence for `follow.py`; off unless asked for |
 | `sing.py` | Are people singing? Song slides change only while they are |
 | `bible.py` | Which Bible verse was announced or is being read? |
 | `ref.py`, `score.py` | Reference verse times (with a list of corrections by hand, `FIX`), and the score |
@@ -44,3 +45,27 @@ verse times were corrected from the big-model transcript alone, before the follo
 Earlier: the first tracker had 10 of 31 on `mar` and 18 of 47 on `aug`; the second had 24 of 31 and, before it had been
 tuned on `aug` at all, 21 of 47 there. Slides changed while nobody was singing, over whole services: 66 and 57 before
 the singing gate, 1 and 5 with it. No setting yet gets below one wrong slide a service.
+
+## Known lyrics against the sound (`check.py --fit`)
+
+Text asks Whisper which words it heard. `lyricfit.py` asks how likely each two-line piece of the song's lyrics is, given
+the sound, minus the same for unrelated singing. It needs `FIT_BIN` (see `../engine/fit`) and `FIT_MODEL`.
+
+Same windows of 6 s, singing only, right slide of the song (chance is 14-50%):
+
+| | `mar` | `aug` |
+|---|---|---|
+| Words heard, matched to the lyrics | 55% | 46% |
+| Lyrics against the sound | 80% | 80% |
+| New slide recognised 2 s after its first word: words / sound | 36% / 68% | 30% / 85% |
+
+Follower, no order of service, 1.0 s delay. `mar` and `aug` were both used to choose the settings:
+
+| | On time | Real slide changes | Right slide, of singing time | Wrong slides |
+|---|---|---|---|---|
+| `mar`, words only | 24 of 31 | 21 of 28 | 81% | 9 |
+| `mar`, with `--fit` | 23 of 31 | 20 of 28 | 83% | 10 |
+| `aug`, words only | 26 of 47 | 24 of 44 | 80% | 5 |
+| `aug`, with `--fit` | 37 of 47 | 34 of 44 | 87% | 6 |
+
+With settings chosen on `mar` alone, `aug` had 33 on time, 88% right and 14 wrong slides. Not yet run on `jan`.
