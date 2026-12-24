@@ -3,16 +3,18 @@ from ref import *; from drive import *
 fam=lambda a,b:songs[a]['title'][:9].lower()==songs[b]['title'][:9].lower()
 # which hymn is sung when: read by me from the big-model transcript
 # mar: 15 Mar 2026. Tuned on. Times in seconds.
-SEG={'mar':[(1030,1189,'I saw the light'),(1400,1662,'We are more than conquerors'),(1662,1862.5,'We are heirs'),(1862.5,2136,'One of them'),(2136,2262,'Jesus set me free')]}
+SEG={'mar':[(1030,1189,'I saw the light'),(1400,1662,'We are more than conquerors'),(1662,1862.5,'We are heirs'),(1862.5,2136,'One of them'),(2136,2262,'Jesus set me free')],
+ # aug: 24 Aug 2025. Two songs are in the library twice; the copy without Dutch verses is taken (number = place in library)
+ 'aug':[(85,398,'When we all get to heaven'),(404.5,692,1281),(768,947,1336),(985,1295,'Lift him up'),(1574,1681,'He paid the debt')]}
 def find(t): return next(i for i,s in enumerate(songs) if s['title'].lower()==t.lower())
-def truth(svc):
+def truth(svc,fixed=True):
     ws=words(svc);o=[]
     for a,b,t in SEG[svc]:
-        so=Song(find(t)); w=[x for x in ws if a<=x[0]<b]
+        so=Song(t if isinstance(t,int) else find(t)); w=[x for x in ws if a<=x[0]<b]
         if len(w)<5: continue
         v,s=verses(w,so)
         o+=[dict(t=x['t'],i=so.i,k=x['k'],off=int(x['off'])) for x in v]+[dict(t=w[-1][1]+1,i=None,k=None,off=0)]
-    return o
+    return fix(svc,o) if fixed else o
 def at(a,t):
     r=None
     for x in a:
@@ -38,6 +40,8 @@ def evaluate(log,tr,lim=1.5):
         if not any(n and n[1:3]==(l[1],l[2]) for n in near): wrong+=1; ws+=not any(n and n[1]==l[1] for n in near)
     return dict(verses=len(v),ontime=ok,time_right=round(hit/max(tot,1),3),wrong_slides=wrong,wrong_song=ws),rows
 if __name__=='__main__':
-    svc=sys.argv[1];tr=truth(svc);log=run(load(svc));r,rows=evaluate(log,tr)
-    for x,g,d in rows: print(f"{int(x['t']//60)}:{x['t']%60:04.1f} {songs[x['i']]['title'][:24]:24s} {songs[x['i']]['verses'][x['k']]['label']:9s} off{x['off']} {'OK ' if g else '-- '} {'' if d is None else f'{d:+.1f}s'}")
-    print(r)
+    svc=sys.argv[1];tr=truth(svc);rows=load(svc);log=run(rows);r,v=evaluate(log,tr)
+    for x,g,d in v: print(f"{int(x['t']//60)}:{x['t']%60:04.1f} {songs[x['i']]['title'][:24]:24s} {songs[x['i']]['verses'][x['k']]['label']:9s} off{x['off']} {'OK ' if g else '-- '} {'' if d is None else f'{d:+.1f}s'}")
+    old=truth(svc,False)
+    for lat in (.5,1.,2.):
+        l=run(rows,lat); print(f'lat {lat}',evaluate(l,tr)[0],'| uncorrected reference:',evaluate(l,old)[0])
