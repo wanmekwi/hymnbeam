@@ -102,12 +102,54 @@ fn trim_loops(text: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::trim_loops;
+    use super::*;
 
     #[test]
     fn loops_are_cut_to_two_copies() {
         assert_eq!(trim_loops(" one two, one two. One two one two"), "one two, one two.");
         assert_eq!(trim_loops("no no no no"), "no no");
         assert_eq!(trim_loops("la di da la di da"), "la di da la di da");
+    }
+
+    // Run by tests/follow-speed.py, which fetches the models and the sound.
+    //   FOLLOW_MODEL: the model, FOLLOW_SOUND: speech at 16 kHz, mono, 16 bit
+    #[test]
+    #[ignore]
+    fn how_long_a_pass_takes_here() {
+        let file = |name| std::path::PathBuf::from(std::env::var_os(name).unwrap_or_else(|| panic!("{name} names a file")));
+        let wav = std::fs::read(file("FOLLOW_SOUND")).unwrap();
+        let data = wav.windows(4).position(|w| w == b"data").expect("a WAV file") + 8;
+        let sound: Vec<f32> =
+            wav[data..].chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]]) as f32 / 32768.0).collect();
+        // Round and round, as it is short.
+        let window = |second: usize| -> Vec<f32> {
+            sound.iter().cycle().skip(second * RATE % sound.len()).take(WINDOW * RATE).copied().collect()
+        };
+        assert!(runs_here());
+        let mut whisper = Whisper::open(&file("FOLLOW_MODEL")).unwrap();
+        const PASSES: usize = 60;
+        for threads in [2, 1] {
+            let mut words = 0;
+            let mut hear = |second| {
+                let window = window(second);
+                let began = std::time::Instant::now();
+                words += whisper.hear(&window, threads).unwrap().split_whitespace().count();
+                began.elapsed().as_secs_f64() * 1e3
+            };
+            // The first few read the model in.
+            for second in 0..3 {
+                hear(second);
+            }
+            let mut took: Vec<f64> = (0..PASSES).map(&mut hear).collect();
+            took.sort_by(f64::total_cmp);
+            let words = words as f64 / (PASSES + 3) as f64;
+            println!(
+                "PASS threads={threads} passes={PASSES} median={:.0} p95={:.0} most={:.0} words={words:.1}",
+                (took[PASSES / 2 - 1] + took[PASSES / 2]) / 2.0,
+                took[(PASSES * 95).div_ceil(100) - 1],
+                took[PASSES - 1],
+            );
+            assert!(words > 3.0, "it hears next to nothing: {words}");
+        }
     }
 }

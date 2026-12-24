@@ -55,6 +55,15 @@ const NOT_CONNECTED: &str = "That microphone is not connected. Choose another in
 // this many if it hangs; then the newest are dropped.
 const WAITING: usize = 300;
 
+// Since it was turned on nothing but digital silence has come for this long: a
+// microphone that is muted or, on macOS, one HymnBeam may not listen to.
+const SILENT_SECONDS: usize = 15;
+// What still counts as digital silence: samples that differ by less than this.
+// The quietest room is not that still. A microphone's own noise is some ten
+// times as much or more, even at 24 bits.
+const STILL: f32 = 1e-5;
+const RATE: usize = 16_000;
+
 // ---- What an engine is ------------------------------------------------------
 
 // Where the singing is. It stands until the next one, so an engine that is no
@@ -132,6 +141,9 @@ pub enum Told {
     Decision(Decision),
     // It stopped by itself, and why.
     Stopped(String),
+    // Nothing at all comes from the microphone (false), or now it does (true).
+    // It goes on listening either way.
+    Sound(bool),
 }
 
 // Called with what there is to tell the operator window. In the app this emits
@@ -278,8 +290,39 @@ impl Follow {
     }
 }
 
+// Whether the microphone gives any sound at all. Only until the first of it:
+// after that the microphone works, and one that shuts itself off when nobody
+// speaks, as some do, may be as silent in a prayer as it likes.
+#[derive(Default)]
+struct Silence {
+    broken: bool,
+    told: bool,
+    samples: usize,
+}
+
+impl Silence {
+    // What to tell the operator, if anything.
+    fn hear(&mut self, audio: &[f32]) -> Option<Told> {
+        if self.broken {
+            return None;
+        }
+        let (low, high) = audio.iter().fold((f32::MAX, f32::MIN), |(l, h), &x| (l.min(x), h.max(x)));
+        if high - low > STILL {
+            self.broken = true;
+            return self.told.then_some(Told::Sound(true));
+        }
+        self.samples += audio.len();
+        if self.told || self.samples < SILENT_SECONDS * RATE {
+            return None;
+        }
+        self.told = true;
+        Some(Told::Sound(false))
+    }
+}
+
 // Sound in, decisions out, until it is turned off or the sound ends: then why.
 fn listen(on: &Mutex<bool>, heard: Receiver<Heard>, mut engine: Box<dyn Engine>, tell: &Tell) -> String {
+    let mut silence = Silence::default();
     let mut next = heard.recv().ok();
     while let Some(h) = next {
         // Turned off: what was still waiting to be heard is dropped unheard.
@@ -289,6 +332,13 @@ fn listen(on: &Mutex<bool>, heard: Receiver<Heard>, mut engine: Box<dyn Engine>,
         match h {
             Heard::Lost(why) => return why,
             Heard::Audio(audio) => {
+                if let Some(told) = silence.hear(&audio) {
+                    let on = lock(on);
+                    if !*on {
+                        break;
+                    }
+                    tell(told);
+                }
                 let waiting = heard.try_recv().ok();
                 let decision = match engine.hear(&audio, matches!(waiting, Some(Heard::Audio(_)))) {
                     Ok(decision) => decision,
@@ -319,6 +369,7 @@ fn tell_operator<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> Tell {
         let _ = match told {
             Told::Decision(decision) => operator.emit("follow-decision", decision),
             Told::Stopped(reason) => operator.emit("follow-stopped", serde_json::json!({ "reason": reason })),
+            Told::Sound(sound) => operator.emit("follow-sound", serde_json::json!({ "sound": sound })),
         };
     })
 }
@@ -535,6 +586,54 @@ mod tests {
         (1..4).for_each(|i| room.sing(i));
         drop(held);
         assert_eq!([note(), note(), note()], [(1, true), (2, true), (3, false)]);
+        follow.stop();
+    }
+
+    // Pieces of a tenth of a second, as a microphone brings them.
+    fn silence_after(seconds: usize, sound: impl Fn(usize) -> f32) -> (Silence, Vec<Told>) {
+        let mut silence = Silence::default();
+        let x: Vec<f32> = (0..seconds * RATE).map(sound).collect();
+        let told = x.chunks(RATE / 10).filter_map(|x| silence.hear(x)).collect();
+        (silence, told)
+    }
+
+    #[test]
+    fn a_microphone_that_gives_nothing_at_all_is_reported_once_and_again_when_it_does() {
+        let (mut silence, told) = silence_after(60, |_| 0.0);
+        assert_eq!(told, [Told::Sound(false)]);
+        assert_eq!(silence.hear(&[0.0, 0.001]), Some(Told::Sound(true)));
+        assert_eq!(silence.hear(&[0.0, 0.001]), None);
+        assert_eq!(silence_after(SILENT_SECONDS - 1, |_| 0.0).1, []);
+        // Stuck at one value, or with the last bit of 24 flickering.
+        assert_eq!(silence_after(20, |_| 0.02).1, [Told::Sound(false)]);
+        assert_eq!(silence_after(20, |i| (i % 2) as f32 / (1 << 23) as f32).1, [Told::Sound(false)]);
+    }
+
+    #[test]
+    fn a_quiet_prayer_is_not_a_silent_microphone() {
+        // A very quiet room through a good microphone: noise around -90 dB.
+        let noise = |i: usize| ((i as u32).wrapping_mul(2_654_435_761) >> 8) as f32 / (1u32 << 24) as f32 - 0.5;
+        assert_eq!(silence_after(60, |i| noise(i) * 1e-4).1, []);
+        // At 16 bits, where that is a flicker of the last bit now and then.
+        assert_eq!(silence_after(60, |i| if noise(i) > 0.49 { 1.0 / 32768.0 } else { 0.0 }).1, []);
+        // One that shuts itself off when nobody speaks, once it has been heard.
+        assert_eq!(silence_after(120, |i| if i < RATE { noise(i) * 0.1 } else { 0.0 }).1, []);
+    }
+
+    #[test]
+    fn a_silent_microphone_is_told_to_the_operator_and_listening_goes_on() {
+        let room = Room::default();
+        let follow = parrot(&room);
+        let (tell, told) = collector();
+        follow.start(None, None, tell).unwrap();
+        let bring = |x: Vec<f32>| lock(&room.hear).as_ref().unwrap()(Heard::Audio(x));
+        bring(vec![0.0; SILENT_SECONDS * RATE]);
+        assert_eq!(next(&told), Told::Sound(false));
+        assert_eq!(next(&told), Told::Decision(decision(0)));
+        assert!(follow.state().listening);
+        bring(vec![1.0, 0.5]);
+        assert_eq!(next(&told), Told::Sound(true));
+        assert_eq!(next(&told), Told::Decision(decision(1)));
         follow.stop();
     }
 

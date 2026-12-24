@@ -27,6 +27,7 @@ const NEXT: Duration = Duration::from_secs(5);
 
 const NONE: &str = "No microphone was found";
 const GONE: &str = "The microphone was disconnected";
+const NOTHING: &str = "Nothing came from the microphone. Check that HymnBeam may use it, in the system's privacy settings";
 const SILENT: &str = "The microphone stopped sending sound";
 const REFUSED: &str = "HymnBeam may not use the microphone. Allow it in the system's privacy settings";
 const BUSY: &str = "Another program is using the microphone";
@@ -142,7 +143,7 @@ impl Microphones for SystemMicrophones {
                         }
                     }
                     Ok(Raw::Gone(why)) => break Some(why),
-                    Err(RecvTimeoutError::Timeout) => break Some(SILENT.into()),
+                    Err(RecvTimeoutError::Timeout) => break Some(if wait == FIRST { NOTHING } else { SILENT }.into()),
                     Ok(Raw::Close) | Err(RecvTimeoutError::Disconnected) => break None,
                 }
             };

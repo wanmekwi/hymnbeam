@@ -30,6 +30,7 @@ const followState = {
     paused: false,          // on, but the operator has taken over
     standing: 'listening',  // 'listening' (nothing recognised yet), 'following' or 'holding'
     title: '',              // the song followed
+    silent: false,          // on, but the microphone gives nothing at all
     last: null,             // the latest decision: it stands until the next
     run: 0,                 // counts each turning on and off, to tell an old answer from a new
 };
@@ -133,13 +134,14 @@ function followIsOff() {
     followState.run++;
     followState.on = followState.starting = followState.paused = false;
     followState.last = null;
+    followState.silent = false;
     renderFollow();
 }
 
 async function startFollowing({ paused = false } = {}) {
     if (!followState.engine || followState.on) return;
     const run = ++followState.run;
-    Object.assign(followState, { on: true, starting: true, paused, standing: 'listening', title: '', last: null });
+    Object.assign(followState, { on: true, starting: true, paused, standing: 'listening', title: '', silent: false, last: null });
     renderFollow();
     let error = null;
     try {
@@ -181,6 +183,17 @@ async function stopFollowing() {
     await followStopListening();
 }
 
+const FOLLOW_SILENT_HELP = 'The microphone gives no sound at all, which even a quiet room does. Is it muted, or is HymnBeam '
+    + 'not allowed to use it (the system’s privacy settings)? Then turn Follow off and on again.';
+
+// Not one sound since it was turned on: muted, or not allowed. Said in the
+// status bar only, where it goes away by itself if sound does come.
+function followSound(payload) {
+    if (!followState.on) return;
+    followState.silent = payload?.sound === false;
+    renderFollow();
+}
+
 // The microphone was unplugged, or the engine failed.
 function followStoppedItself(payload) {
     if (!followState.on) return;
@@ -194,13 +207,14 @@ function followStatusText() {
     if (!followState.on) return 'Follow: off';
     if (followState.paused) return 'Follow: paused by you';
     if (followState.starting) return 'Follow: starting…';
+    if (followState.silent) return 'Follow: no sound from the microphone';
     if (followState.standing === 'following') return `Following ${followState.title}`;
     if (followState.standing === 'holding') return 'Follow: holding, unsure';
     return 'Follow: listening';
 }
 
 function renderFollow() {
-    const { engine, unavailable, on, paused, last } = followState;
+    const { engine, unavailable, on, paused, silent, last } = followState;
     const present = !!engine;
     elements.followControls.classList.toggle('hidden', !present);
     elements.followControls.closest('.header').classList.toggle('has-follow', present);
@@ -216,6 +230,7 @@ function renderFollow() {
     elements.followStatus.textContent = followStatusText();
     elements.followStatus.classList.toggle('is-paused', on && paused);
     elements.followStatus.title = !on ? 'Not listening'
+        : silent && !paused ? FOLLOW_SILENT_HELP
         : paused ? 'You have the slides. Still listening, but nothing changes until you press Resume'
         : last?.heard ? `Heard: ${last.heard}` : '';
 }
@@ -275,6 +290,7 @@ async function initFollow() {
     renderFollow();
     if (!window.__TAURI__) return;
     window.__TAURI__.event.listen('follow-decision', (event) => followDecision(event.payload));
+    window.__TAURI__.event.listen('follow-sound', (event) => followSound(event.payload));
     window.__TAURI__.event.listen('follow-stopped', (event) => followStoppedItself(event.payload));
     try {
         const status = await readFollowState();

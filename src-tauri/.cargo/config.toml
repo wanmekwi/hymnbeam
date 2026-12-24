@@ -1,13 +1,22 @@
 # Only for the cargo feature `follow`: how whisper.cpp is built (whisper-rs-sys
-# passes GGML_* on to CMake). Changing these needs a clean build. cargo reads
-# this file only when run from src-tauri; build.rs stops a build without it.
+# passes GGML_* and CMAKE_* on to CMake). Changing these needs a clean build.
+# cargo reads this file only when run from src-tauri; build.rs stops a build
+# without it.
 [env]
 # The default, "native", builds for the build machine's CPU and crashes on older ones.
 GGML_NATIVE = "OFF"
 # One build for Intel and AMD CPUs with AVX and F16C, which the app checks for
-# (follow/listener.rs). AVX2 would be 30 to 40% faster, but crashes without it.
+# (follow/listener.rs). Said outright, because the Intel half of a Mac build made
+# on Apple Silicon would otherwise get none of them. AVX2 would be 30 to 40%
+# faster, but crashes without it.
+GGML_SSE42 = "ON"
+GGML_AVX = "ON"
+GGML_F16C = "ON"
 GGML_AVX2 = "OFF"
 GGML_FMA = "OFF"
 GGML_BMI2 = "OFF"
 # Faster matrix kernels; off by default in whisper.cpp.
 GGML_LLAMAFILE = "ON"
+# Needs macOS 13.3. See the file named here, which stands in for it.
+GGML_BLAS = "OFF"
+CMAKE_PROJECT_INCLUDE = { value = "src/follow/whisper.cmake", relative = true }

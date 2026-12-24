@@ -3,7 +3,15 @@ name: Follow
 # Builds the app with the cargo feature `follow` (see "Follow" in the README)
 # and runs its tests on both platforms it ships for. Releases do not have the
 # feature yet, so this is kept apart from test.yml and holds nothing up. No
-# model or recording is used.
+# recording of ours is used.
+#
+#   follow   the tests, without a model
+#   speed    how long a pass of the listener takes, and how much memory
+#   mac      will the Mac build run on macOS 10.15 and on Intel without AVX2?
+#
+# `speed` fetches 125 MB, so it runs only when asked: by hand, or by a push
+# whose last commit message has [speed] in it. What it fetches is checked, used
+# and thrown away with the machine: not kept as an artifact or in the cache.
 
 on:
   push:
@@ -11,6 +19,7 @@ on:
     paths:
       - 'src-tauri/**'
       - '.github/workflows/follow.yml'
+      - 'tests/follow-*.py'
   workflow_dispatch:
 
 permissions:
@@ -38,9 +47,88 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             src-tauri/target
-          key: ${{ runner.os }}-cargo-follow-${{ hashFiles('**/Cargo.lock', 'src-tauri/.cargo/config.toml') }}
+          key: ${{ runner.os }}-cargo-follow-${{ hashFiles('**/Cargo.lock', 'src-tauri/.cargo/config.toml', 'src-tauri/src/follow/whisper.cmake') }}
 
       # From src-tauri, for .cargo/config.toml.
       - name: Run backend tests with Follow
         working-directory: src-tauri
         run: cargo test --locked --features follow
+
+  speed:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[speed]')
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo registry and target
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            src-tauri/target
+          key: ${{ runner.os }}-cargo-follow-speed-${{ hashFiles('**/Cargo.lock', 'src-tauri/.cargo/config.toml', 'src-tauri/src/follow/whisper.cmake') }}
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      # Outside the checkout, so that nothing fetched can end up in it.
+      - name: Measure (a rented server is not an old laptop)
+        shell: bash
+        env:
+          PYTHONUTF8: '1'
+        run: python tests/follow-speed.py "$RUNNER_TEMP/follow-speed"
+
+  mac:
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [x86_64-apple-darwin, aarch64-apple-darwin]
+    runs-on: macos-latest
+    timeout-minutes: 90
+    env:
+      # What `cargo tauri build` sets from minimumSystemVersion in tauri.conf.json.
+      MACOSX_DEPLOYMENT_TARGET: '10.15'
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Cache cargo registry and target
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            src-tauri/target
+          key: ${{ runner.os }}-cargo-follow-${{ matrix.target }}-${{ hashFiles('**/Cargo.lock', 'src-tauri/.cargo/config.toml', 'src-tauri/src/follow/whisper.cmake') }}
+
+      - name: Build the app as a release would be, with Follow
+        working-directory: src-tauri
+        run: cargo build --release --locked --features follow --target ${{ matrix.target }}
+
+      - name: Check what it needs of the system and the processor
+        run: python3 tests/follow-macos-check.py ${{ matrix.target }}
+
+      # The Intel half on Apple Silicon, through Rosetta. Says that it starts and
+      # works, not how fast it is; and not a failure if Rosetta is not there.
+      - name: Run the tests of the Intel half
+        if: matrix.target == 'x86_64-apple-darwin'
+        continue-on-error: true
+        working-directory: src-tauri
+        run: cargo test --release --locked --features follow --target ${{ matrix.target }}

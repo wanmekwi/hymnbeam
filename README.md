@@ -256,12 +256,9 @@ This also needs CMake, a C++ compiler and libclang; on Linux, `libasound2-dev`. 
 
 `src-tauri/src/follow.rs` explains the parts. The deciding ones, `follow/sing.rs` and `follow/decide.rs`, are ports of `research/follow`, with its settings under the same names; change the Python first, where it can be scored. `tests/follow-parity.py` and the ignored test `parity_with_the_bench` check that both decide the same, and `a_recorded_service_reaches_the_operator_window` plays a recording through the whole of it. `frontend/js/follow.js` carries out the decisions and gives way to the operator.
 
-**Before a macOS release with it.** HymnBeam supports macOS 10.15, but `whisper-rs-sys` 0.15 always links `ggml-blas` when built on a Mac, and that is compiled for Accelerate's newer BLAS, which needs macOS 13.3. The rest of whisper.cpp uses only `vDSP`, which old systems have. The plan, none of it tried on a Mac yet:
+**On macOS 10.15 and Intel Macs.** HymnBeam supports macOS 10.15, which takes three measures: whisper.cpp is built without BLAS, which would need macOS 13.3 (`src/follow/whisper.cmake`, instead of a patched `whisper-rs-sys`); CoreAudio is linked weakly, because `cpal` mentions functions of macOS 14.2 (`build.rs`); and AVX and F16C are asked for by name, or the Intel half of a build made on Apple Silicon would have neither (`.cargo/config.toml`). `tests/follow-macos-check.py` checks all three on a finished build, along with every other system function the app needs. It cannot replace running it on such a Mac, which nobody has done yet. The microphone's text in `src-tauri/Info.plist` should appear when Follow is first turned on, and probably again after each update, as the app is not signed with a Developer ID.
 
-1. Set `GGML_BLAS=OFF`, and patch `whisper-rs-sys` (`[patch.crates-io]`, one condition in its `build.rs`) not to link `ggml-blas` then. The way out if that is not kept up: a separate minimum of macOS 13.3 for Follow.
-2. Build with `MACOSX_DEPLOYMENT_TARGET=10.15`, and check with `nm -u` on both halves of the universal binary that no symbol containing `$NEWLAPACK` is left.
-3. Check that the Intel half, built on an Apple Silicon runner, really gets AVX and F16C and not AVX2.
-4. Run it on a 10.15 Mac. The microphone's text in `src-tauri/Info.plist` should appear when Follow is first turned on, and probably again after each update, as the app is not signed with a Developer ID.
+**How fast it is.** `python3 tests/follow-speed.py <folder>` fetches the models and a free recording, and times the app's own listener on the computer it is run on. Follow needs a pass well within a second; the app falls back to one thread and then to the small model where it is slower. `.github/workflows/follow.yml` does the same on GitHub's machines when asked, by hand or by a push with `[speed]` in its last commit message. Those are not old laptops: the slow computers it must also run on still have to be measured.
 
 ---
 

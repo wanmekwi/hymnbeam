@@ -401,3 +401,28 @@ test('on a computer that cannot run the engine, Settings says why, and there is 
     assert.equal(app.$('#followUnavailable').textContent, 'This computer is too old');
     assert.equal(app.$('#followChoices').hidden, true);
 });
+
+test('a microphone that gives no sound at all is said in the status bar, until sound comes', async () => {
+    await bootFollowing();
+    await app.emit('follow-sound', { sound: false });
+    assert.equal(status(), 'Follow: no sound from the microphone');
+    assert.match(app.$('#followStatus').title, /privacy settings/);
+    // Unsure decisions keep coming, and do not hide it.
+    await hear(null, null);
+    assert.equal(status(), 'Follow: no sound from the microphone');
+    await app.press('ArrowRight');
+    assert.equal(status(), 'Follow: paused by you');
+    await app.click('#followResumeBtn');
+    await app.emit('follow-sound', { sound: true });
+    assert.equal(status(), 'Follow: listening');
+
+    // It is not left over for the next time.
+    await app.emit('follow-sound', { sound: false });
+    await app.click('#followBtn');
+    assert.equal(status(), 'Follow: off');
+    await app.emit('follow-sound', { sound: false });
+    assert.equal(status(), 'Follow: off');
+    await app.click('#followBtn');
+    await app.settle(20);
+    assert.equal(status(), 'Follow: listening');
+});
