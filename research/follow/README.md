@@ -69,3 +69,21 @@ Follower, no order of service, 1.0 s delay. `mar` and `aug` were both used to ch
 | `aug`, with `--fit` | 37 of 47 | 34 of 44 | 87% | 6 |
 
 With settings chosen on `mar` alone, `aug` had 33 on time, 88% right and 14 wrong slides. Not yet run on `jan`.
+
+## Bible verses (`bible.py`), 24 Dec 2026
+
+Fed the live rows (last 6 s, once a second, `gate()` on), `Follower` joins the overlapping windows into one running text
+of the last 18 s, parses references in the last 10 s, and lines the words up with the verses. A number that is the
+last thing heard waits for the next window ("chapter twenty" may become twenty-one). Once a verse is up, other verses
+are judged only by words said since it began, and going back within a chapter needs full proof.
+
+| Service, live rows | Speech | Verses read aloud found | False verses per hour | Delay after the number, median / worst | Delay after the first words, no number, median / worst |
+|---|---|---|---|---|---|
+| `aug` before | 1.53 h | 40 of 44 | 1.3 | 0.4 / 2.5 s | 3.0 / 43.7 s |
+| `aug` now | 1.53 h | **44 of 44** | **0** | 1.4 / 4.5 s | 3.0 / 43.7 s |
+| `mar` before | 1.26 h | 27 of 35 | 4.0 | 0.4 / 24.3 s | 2.9 / 14.5 s |
+| `mar` now | 1.26 h | **33 of 35** | **2.4** | 1.3 / 8.0 s | 2.9 / 14.5 s |
+
+Both services were tuned on. Words can only be placed to about a second, and decoding time is not included. No verse
+was put up in 36 minutes of hymns, gate on or off; but with perfectly heard lyrics and no gate 30 of 375 library songs
+would have put one up, so the gate must stay. The verse labels come from transcripts; nobody has checked them by ear.
