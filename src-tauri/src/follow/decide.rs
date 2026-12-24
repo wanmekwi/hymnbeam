@@ -937,6 +937,8 @@ pub struct Step {
     pub turned: Option<Slide>,
     // The slide that is up is the one believed in now.
     pub sure: bool,
+    // Its words are what is being sung at this moment.
+    pub heard: bool,
 }
 
 pub struct Decider {
@@ -1054,6 +1056,7 @@ impl Decider {
         if !singing {
             return Step::default();
         }
+        let heard = on && cur.quiet == 0.0;
         let pr = cur.ahead(s.lat + s.lead, self.turn);
         let k = largest(&pr);
         let new = (cur.lyrics.i, k);
@@ -1078,9 +1081,9 @@ impl Decider {
             self.shown = Some(new);
             self.turned = t;
             self.seen.insert(k);
-            return Step { turned: Some(Slide { song: new.0, verse: k, p: pr[k] }), sure: true };
+            return Step { turned: Some(Slide { song: new.0, verse: k, p: pr[k] }), sure: true, heard };
         }
-        Step { turned: None, sure: Some(new) == self.shown }
+        Step { turned: None, sure: Some(new) == self.shown, heard }
     }
 }
 

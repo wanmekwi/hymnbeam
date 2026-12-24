@@ -7,8 +7,9 @@
 GGML_NATIVE = "OFF"
 # One build for Intel and AMD CPUs with AVX and F16C, which the app checks for
 # (follow/listener.rs). Said outright, because the Intel half of a Mac build made
-# on Apple Silicon would otherwise get none of them. AVX2 would be 30 to 40%
-# faster, but crashes without it.
+# on Apple Silicon would otherwise get none of them. AVX2 and FMA stay off here,
+# as these settings are for all of whisper.cpp, which would crash without them;
+# its matrix multiplication alone is built for both (follow/sgemm-avx2.cpp).
 GGML_SSE42 = "ON"
 GGML_AVX = "ON"
 GGML_F16C = "ON"

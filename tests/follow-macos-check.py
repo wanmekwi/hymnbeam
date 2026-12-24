@@ -16,24 +16,41 @@ BMI2=re.compile(r'^(shlx|shrx|sarx|rorx|pdep|pext|mulx|bzhi)[lq]?$')
 AVX512=re.compile(r'%zmm|%k[1-7]\b')
 # With 256-bit registers AVX has only floating point; whole numbers came with AVX2.
 AVX2=re.compile(r'^(vp(?!ermil|test|erm2f128)\w+|vextracti128|vinserti128|vbroadcasti128|vmovntdqa|vmpsadbw)$')
+# The one part for AVX2 and FMA, entered only where the processor has both (src-tauri/src/follow/sgemm-avx2.cpp).
+NEWER='sgemm-avx2.cpp.o'
 def cpu(lib):
-    n=dict(avx=0,f16c=0,avx2=0,fma=0,bmi2=0,avx512=0); seen=set()
+    """for the library without that part, and for that part: (how many of each kind, which)"""
+    n=[dict(avx=0,f16c=0,avx2=0,fma=0,bmi2=0,avx512=0) for _ in range(2)]; seen=[set(),set()]; k=0
     for l in subprocess.Popen(['objdump','-d','--no-show-raw-insn',lib],stdout=subprocess.PIPE,text=True,errors='replace').stdout:
+        if 'file format' in l: k=int(NEWER in l); continue
         m=re.match(r'\s*[0-9a-f]+:\s+(\w+)\s*(.*)',l)
         if not m: continue
         op,args=m.groups(); new=[]
-        if '%ymm' in args: n['avx']+=1
-        if op in ('vcvtph2ps','vcvtps2ph'): n['f16c']+=1
+        if '%ymm' in args: n[k]['avx']+=1
+        if op in ('vcvtph2ps','vcvtps2ph'): n[k]['f16c']+=1
         if AVX2.match(op) and '%ymm' in args: new.append('avx2')
         if FMA.match(op): new.append('fma')
         if BMI2.match(op): new.append('bmi2')
         if AVX512.search(args): new.append('avx512')
-        for k in new: n[k]+=1; seen.add(f'{k}: {op}')
-    return n,sorted(seen)
+        for x in new: n[k][x]+=1; seen[k].add(f'{x}: {op}')
+    return n,[sorted(s) for s in seen]
+def functions(lib):
+    """what that part offers to the linker"""
+    names=[]; here=False
+    for l in out('nm','-g',lib).splitlines():
+        if l.endswith(':'): here=NEWER in l
+        elif here and l.split() and l.split()[-2] not in 'Uw': names.append(l.split()[-1].lstrip('_'))
+    return names
 def check_cpu(lib):
-    n,seen=cpu(lib); print('        '+', '.join(f'{k} {v}' for k,v in n.items()),'instructions')
-    say(n['avx']>100 and n['f16c']>0,'whisper.cpp uses AVX and F16C')
+    (old,new),(seen,seen2)=cpu(lib); say_n=lambda n: print('        '+', '.join(f'{k} {v}' for k,v in n.items()),'instructions')
+    say_n(old)
+    say(old['avx']>100 and old['f16c']>0,'whisper.cpp uses AVX and F16C')
     say(not seen,'and nothing newer (AVX2, FMA, BMI2, AVX-512)',seen)
+    say_n(new)
+    say(new['avx2']>100 and new['fma']>100,f'but for {NEWER}, which uses AVX2 and FMA')
+    say(not [s for s in seen2 if s.startswith(('bmi2','avx512'))],'and nothing newer than those',seen2)
+    # Any other could be taken by the linker for its AVX twin.
+    f=functions(lib); say(f==['hymnbeam_sgemm_avx2'],'and offers one function, which the app calls only where it may',f)
 
 # ---- What the system must have ----
 # C functions of the frameworks we use, asked of the compiler: is this one in macOS 10.15?

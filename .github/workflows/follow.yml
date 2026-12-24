@@ -47,7 +47,7 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             src-tauri/target
-          key: ${{ runner.os }}-cargo-follow-${{ hashFiles('**/Cargo.lock', 'src-tauri/.cargo/config.toml', 'src-tauri/src/follow/whisper.cmake') }}
+          key: ${{ runner.os }}-cargo-follow-${{ hashFiles('**/Cargo.lock', 'src-tauri/.cargo/config.toml', 'src-tauri/src/follow/whisper.cmake', 'src-tauri/src/follow/sgemm-*') }}
 
       # From src-tauri, for .cargo/config.toml.
       - name: Run backend tests with Follow
@@ -79,7 +79,7 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             src-tauri/target
-          key: ${{ runner.os }}-cargo-follow-speed-${{ hashFiles('**/Cargo.lock', 'src-tauri/.cargo/config.toml', 'src-tauri/src/follow/whisper.cmake') }}
+          key: ${{ runner.os }}-cargo-follow-speed-${{ hashFiles('**/Cargo.lock', 'src-tauri/.cargo/config.toml', 'src-tauri/src/follow/whisper.cmake', 'src-tauri/src/follow/sgemm-*') }}
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -120,7 +120,7 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             src-tauri/target
-          key: ${{ runner.os }}-cargo-follow-${{ matrix.target }}-${{ hashFiles('**/Cargo.lock', 'src-tauri/.cargo/config.toml', 'src-tauri/src/follow/whisper.cmake') }}
+          key: ${{ runner.os }}-cargo-follow-${{ matrix.target }}-${{ hashFiles('**/Cargo.lock', 'src-tauri/.cargo/config.toml', 'src-tauri/src/follow/whisper.cmake', 'src-tauri/src/follow/sgemm-*') }}
 
       - name: Build the app as a release would be, with Follow
         working-directory: src-tauri

@@ -59,8 +59,9 @@ const DEFAULT_SETTINGS = {
     // at start-up. Off until the operator turns it on.
     remote: { enabled: false },
     // Following the singing (follow.js): the microphone to listen with, by its
-    // id; null for the system's own choice. Whether it is on is never kept.
-    follow: { microphone: null },
+    // id; null for the system's own choice. `bible`: show Bible verses as they
+    // are announced and read, too. Whether it is on is never kept.
+    follow: { microphone: null, bible: true },
     // Bible display overrides. While `separate` is false the projector uses the
     // song settings above for Bible verses too; when turned on, these fields
     // (seeded from the song settings the first time) drive Bible verses instead.
@@ -179,6 +180,7 @@ const elements = {
     followUnavailable: document.getElementById('followUnavailable'),
     followChoices: document.getElementById('followChoices'),
     setFollowMicrophone: document.getElementById('setFollowMicrophone'),
+    setFollowBible: document.getElementById('setFollowBible'),
     importModal: document.getElementById('importModal'),
     closeModal: document.getElementById('closeModal'),
     dropZone: document.getElementById('dropZone'),

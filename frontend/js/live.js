@@ -112,9 +112,9 @@ async function sendToProjector({ following = false } = {}) {
 //
 // Choosing a slide over a blank screen shows it, as it always has for Bible
 // verses; `keepBlank` is for stepping on with the arrow keys, which, as with
-// a song's verses, leaves a blank screen blank.
-function sendSlideToProjector(kind, payload, previewFrame, { keepBlank = false } = {}) {
-    followTakeOver();
+// a song's verses, leaves a blank screen blank. So does Follow (`following`).
+function sendSlideToProjector(kind, payload, previewFrame, { following = false, keepBlank = following } = {}) {
+    if (!following) followTakeOver();
     state.liveSlide = { kind, payload, previewFrame };
     // The Blank button must agree with the screen, or the next Space would
     // seem to do nothing.
@@ -126,6 +126,11 @@ function sendSlideToProjector(kind, payload, previewFrame, { keepBlank = false }
 }
 
 function postLiveSlide() {
+    postToProjector(updateLivePreview());
+}
+
+// The preview pane of what postLiveSlide sends, which it returns.
+function updateLivePreview() {
     const { payload, previewFrame } = state.liveSlide;
     const shown = state.isBlank ? { ...payload, text: '', isBlank: true } : payload;
     if (previewsEnabled() && previewFrame && previewFrame.contentWindow) {
@@ -134,7 +139,7 @@ function postLiveSlide() {
         // would still show the song's next verse.
         if (previewFrame === elements.previewFrame) clearNextPreview();
     }
-    postToProjector(shown);
+    return shown;
 }
 
 // Put whatever is live back on screen, after blank, logo or the projector

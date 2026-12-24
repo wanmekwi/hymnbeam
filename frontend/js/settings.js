@@ -122,6 +122,7 @@ function mergeSettings(saved) {
         if (saved.logo) Object.assign(out.logo, saved.logo);
         if (saved.remote && typeof saved.remote === 'object') out.remote.enabled = saved.remote.enabled === true;
         if (typeof saved.follow?.microphone === 'string') out.follow.microphone = saved.follow.microphone || null;
+        if (typeof saved.follow?.bible === 'boolean') out.follow.bible = saved.follow.bible;
         if (saved.bible && typeof saved.bible === 'object') {
             const sb = saved.bible;
             out.bible.separate = !!sb.separate;
@@ -855,7 +856,7 @@ function initSettingsDialog() {
 
     elements.settingsResetBtn.addEventListener('click', () => {
         // The display goes back to its defaults; whether the remote is on, and
-        // the microphone Follow uses, are not display settings, and stay.
+        // how Follow listens, are not display settings, and stay.
         const { remote, follow } = state.settings;
         state.settings = mergeSettings(null);
         Object.assign(state.settings, { remote, follow });

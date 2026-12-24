@@ -34,8 +34,26 @@ pub fn runs_here() -> bool {
     return true;
 }
 
+// Processors with AVX2 and FMA (since 2013 to 2015) are given matrix kernels
+// made for them; without the check they would crash older ones. See sgemm-avx2.cpp.
+#[cfg(target_arch = "x86_64")]
+fn choose_kernels(avx2: bool) {
+    extern "C" {
+        static hymnbeam_avx2: std::sync::atomic::AtomicI32;
+    }
+    // Sound: a plain int in C, only ever set here.
+    unsafe { hymnbeam_avx2.store(avx2 as i32, std::sync::atomic::Ordering::Relaxed) }
+}
+
+#[cfg(target_arch = "x86_64")]
+fn has_avx2() -> bool {
+    is_x86_feature_detected!("avx2") && is_x86_feature_detected!("fma")
+}
+
 impl Whisper {
     pub fn open(model: &Path) -> Result<Self, String> {
+        #[cfg(target_arch = "x86_64")]
+        choose_kernels(has_avx2());
         whisper_rs::install_logging_hooks(); // silences whisper.cpp's own printing
         let mut p = WhisperContextParameters::default();
         p.use_gpu(false).flash_attn(true);
@@ -127,34 +145,44 @@ mod tests {
         };
         assert!(runs_here());
         let mut whisper = Whisper::open(&file("FOLLOW_MODEL")).unwrap();
+        #[cfg(target_arch = "x86_64")]
+        let kernels = if has_avx2() { vec!["AVX2", "AVX"] } else { vec!["AVX"] };
+        #[cfg(not(target_arch = "x86_64"))]
+        let kernels = ["the usual"];
         const PASSES: usize = 60;
         for threads in [2, 1] {
-            let mut words = 0;
-            let mut hear = |second| {
+            let mut took = vec![vec![]; kernels.len()];
+            let mut words = vec![0; kernels.len()];
+            // The first few read the model in. Taking turns, so that whatever
+            // else this computer is doing slows them all alike.
+            for second in 0..PASSES + 3 {
                 let window = window(second);
-                let began = std::time::Instant::now();
-                words += whisper.hear(&window, threads).unwrap().split_whitespace().count();
-                let ms = began.elapsed().as_secs_f64() * 1e3;
-                // At once, so that a pass that never ends can be told from slow ones.
-                if second < 3 || ms > 2000.0 {
-                    eprintln!("threads={threads} second={second}: {ms:.0} ms");
+                for (i, name) in kernels.iter().enumerate() {
+                    #[cfg(target_arch = "x86_64")]
+                    choose_kernels(*name == "AVX2");
+                    let began = std::time::Instant::now();
+                    words[i] += whisper.hear(&window, threads).unwrap().split_whitespace().count();
+                    let ms = began.elapsed().as_secs_f64() * 1e3;
+                    // At once, so that a pass that never ends can be told from slow ones.
+                    if second < 3 || ms > 2000.0 {
+                        eprintln!("threads={threads} second={second} {name}: {ms:.0} ms");
+                    }
+                    if second >= 3 {
+                        took[i].push(ms);
+                    }
                 }
-                ms
-            };
-            // The first few read the model in.
-            for second in 0..3 {
-                hear(second);
             }
-            let mut took: Vec<f64> = (0..PASSES).map(&mut hear).collect();
-            took.sort_by(f64::total_cmp);
-            let words = words as f64 / (PASSES + 3) as f64;
-            println!(
-                "PASS threads={threads} passes={PASSES} median={:.0} p95={:.0} most={:.0} words={words:.1}",
-                (took[PASSES / 2 - 1] + took[PASSES / 2]) / 2.0,
-                took[(PASSES * 95).div_ceil(100) - 1],
-                took[PASSES - 1],
-            );
-            assert!(words > 3.0, "it hears next to nothing: {words}");
+            for ((name, took), words) in kernels.iter().zip(&mut took).zip(words) {
+                took.sort_by(f64::total_cmp);
+                let words = words as f64 / (PASSES + 3) as f64;
+                println!(
+                    "PASS threads={threads} kernels={name:?} passes={PASSES} median={:.0} p95={:.0} most={:.0} words={words:.1}",
+                    (took[PASSES / 2 - 1] + took[PASSES / 2]) / 2.0,
+                    took[(PASSES * 95).div_ceil(100) - 1],
+                    took[PASSES - 1],
+                );
+                assert!(words > 3.0, "it hears next to nothing: {words}");
+            }
         }
     }
 }

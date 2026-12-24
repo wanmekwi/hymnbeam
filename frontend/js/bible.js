@@ -187,6 +187,24 @@ function sendBiblePayload(payload) {
     sendSlideToProjector('bible', payload, document.getElementById('biblePreviewFrame'));
 }
 
+// `verses`: the text of every verse of the chapter, in order.
+function bibleVersePayload(book, bookName, chapter, verse, text, verses) {
+    return {
+        text,
+        label: `${chapter}:${verse}`,
+        isBlank: false,
+        isBible: true,
+        title: `${bookName} ${chapter}:${verse}`,
+        author: null,
+        musical_key: null,
+        songId: `bible-${book}-${chapter}`,
+        songNumber: null,
+        verses,
+        hasPrev: false,
+        hasNext: false,
+    };
+}
+
 async function openBibleTab() {
     showSidebarTab('bibleTabBtn', 'biblePanel');
     if (bibleState.books.length === 0) {
@@ -357,25 +375,7 @@ function renderBibleSearch() {
 function projectBibleVerse(book, bookName, chapter, verse, text) {
     bibleState.activeVerse = verse;
 
-    const songId = `bible-${book}-${chapter}`;
-    const title = `${bookName} ${chapter}:${verse}`;
-
-    const payload = {
-        text,
-        label: `${chapter}:${verse}`,
-        isBlank: false,
-        isBible: true,
-        title,
-        author: null,
-        musical_key: null,
-        songId,
-        songNumber: null,
-        verses: buildBibleVersesArray(),
-        hasPrev: false,
-        hasNext: false,
-    };
-
-    sendBiblePayload(payload);
+    sendBiblePayload(bibleVersePayload(book, bookName, chapter, verse, text, buildBibleVersesArray()));
 
     if (bibleState.openChapter != null) renderBibleVerseGrid();
 }

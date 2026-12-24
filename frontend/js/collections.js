@@ -553,13 +553,13 @@ function showSidebarTab(tabId, panelId) {
 
 function openLibraryTab() {
     showSidebarTab('libraryTabBtn', 'libraryPanel');
-    followShowSong();
+    followShowAgain();
 }
 
 
 function openCollectionsTab() {
     showSidebarTab('collectionsTabBtn', 'collectionsPanel');
-    followShowSong();
+    followShowAgain();
 }
 
 

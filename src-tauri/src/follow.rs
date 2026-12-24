@@ -15,6 +15,7 @@
 //   follow/listener.rs     sound to rough text (whisper.cpp)
 //   follow/sing.rs         are people singing?
 //   follow/decide.rs       which song, and which slide of it
+//   follow/verses.rs       which Bible verse is announced or read, while nobody sings
 //   follow/engine.rs       those put together, and keeping up on slow computers
 //
 // Song ids and verse numbers are the library's (songs.rs): the engine reads the
@@ -44,6 +45,8 @@ mod listener;
 mod microphone;
 #[cfg(feature = "follow")]
 mod sing;
+#[cfg(feature = "follow")]
+mod verses;
 
 const NO_ENGINE: &str = "No listening engine is installed";
 const OVERTAKEN: &str = "Follow was turned off before it had started";
@@ -66,17 +69,27 @@ const RATE: usize = 16_000;
 
 // ---- What an engine is ------------------------------------------------------
 
-// Where the singing is. It stands until the next one, so an engine that is no
-// longer sure must say so, by naming no song.
+// Where the singing, or the reading, is. It stands until the next one, so an
+// engine that is no longer sure must say so, by naming neither.
 #[derive(Serialize, Clone, Debug, PartialEq)]
 pub struct Decision {
     pub song_id: Option<i64>,
     // The verse's place among the song's verses, from 0, as the library has them.
     pub verse_index: Option<usize>,
-    // 0 to 1, for the record: what is not sure enough to act on names no song.
+    // The Bible verse that was announced or is being read. Never with a song.
+    pub bible: Option<Scripture>,
+    // 0 to 1, for the record: what is not sure enough to act on is not named.
     pub confidence: f32,
     // The last words heard, for the operator to see. Shown, never kept.
     pub heard: String,
+}
+
+// As bible.rs has them: the book by its code, such as 43N.
+#[derive(Serialize, Clone, Debug, PartialEq)]
+pub struct Scripture {
+    pub book: String,
+    pub chapter: u32,
+    pub verse: u32,
 }
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
@@ -450,7 +463,7 @@ mod tests {
     }
 
     fn decision(verse: usize) -> Decision {
-        Decision { song_id: Some(7), verse_index: Some(verse), confidence: 0.9, heard: "words".into() }
+        Decision { song_id: Some(7), verse_index: Some(verse), bible: None, confidence: 0.9, heard: "words".into() }
     }
 
     const BREAKS: usize = 99;
@@ -513,7 +526,13 @@ mod tests {
         sure.confidence = 0.5;
         assert_eq!(
             serde_json::to_value(sure).unwrap(),
-            serde_json::json!({ "song_id": 7, "verse_index": 2, "confidence": 0.5, "heard": "words" })
+            serde_json::json!({ "song_id": 7, "verse_index": 2, "bible": null, "confidence": 0.5, "heard": "words" })
+        );
+        let read = Scripture { book: "43N".into(), chapter: 3, verse: 16 };
+        let read = Decision { song_id: None, verse_index: None, bible: Some(read), confidence: 1.0, heard: "for".into() };
+        assert_eq!(
+            serde_json::to_value(read).unwrap()["bible"],
+            serde_json::json!({ "book": "43N", "chapter": 3, "verse": 16 })
         );
     }
 

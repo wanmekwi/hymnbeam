@@ -1,8 +1,9 @@
-// Follow: the slides keep up with the singing.
+// Follow: the slides keep up with the singing, and with the reading.
 //
 // A listening engine (see src-tauri/src/follow.rs) says where in which song
-// the singing is, as `follow-decision` events, and they are carried out here
-// by the functions the keyboard and mouse use. The operator comes first:
+// the singing is, or which Bible verse is being read, as `follow-decision`
+// events, and they are carried out here by the functions the keyboard and
+// mouse use. The operator comes first:
 //
 //   - it is off until it is turned on, and is never turned on by itself, not
 //     even if it was on when the app was last closed;
@@ -29,7 +30,9 @@ const followState = {
     starting: false,        // on, but not listening yet
     paused: false,          // on, but the operator has taken over
     standing: 'listening',  // 'listening' (nothing recognised yet), 'following' or 'holding'
-    title: '',              // the song followed
+    title: '',              // the song followed, or the verse
+    reading: null,          // the last verse followed: {book, chapter, verse, verses}
+    bibleOpened: null,      // the chapter Follow itself has opened in the Bible view
     silent: false,          // on, but the microphone gives nothing at all
     last: null,             // the latest decision: it stands until the next
     run: 0,                 // counts each turning on and off, to tell an old answer from a new
@@ -65,13 +68,17 @@ function followHold() {
     renderFollow();
 }
 
+// How sure is sure enough is the engine's to say: unsure, it names nothing.
 async function followDecision(raw) {
     let decision = raw;
     try { if (typeof decision === 'string') decision = JSON.parse(decision); } catch (e) { return; }
     if (!followState.on || !decision || typeof decision !== 'object') return;
     followState.last = decision;
     if (followState.paused) return;
-    // How sure is sure enough is the engine's to say: unsure, it names no song.
+    if (decision.bible && state.settings.follow.bible) {
+        await followScripture(decision);
+        return;
+    }
     const { song_id: songId, verse_index: verse } = decision;
     if (!Number.isInteger(songId) || !Number.isInteger(verse)) {
         followHold();
@@ -97,6 +104,82 @@ async function followDecision(raw) {
     renderFollow();
 }
 
+async function followScripture(decision) {
+    const { book: code, chapter, verse } = decision.bible;
+    let { reading } = followState;
+    if (reading?.book.code === code && reading.chapter === chapter) {
+        reading = { ...reading, verse };
+    } else {
+        try {
+            await ensureBibleBooks();
+            const book = bibleState.books.find(b => b.code === code);
+            reading = { book, chapter, verse, verses: await fetchBibleChapter(code, chapter) };
+        } catch (e) {
+            console.error('follow scripture:', e);
+            reading = null;
+        }
+        // As with a song, this took a moment.
+        if (!followState.on || followState.paused || followState.last !== decision) return;
+    }
+    const row = reading?.book && reading.verses.find(r => r.verse === verse);
+    if (!row) { followHold(); return; }
+    const { book, verses } = reading;
+    const payload = bibleVersePayload(code, book.name, chapter, verse, row.text, verses.map(v => v.text));
+    followState.reading = reading;
+    if (!followReadingIsLive()) {
+        followOpenBible();
+        // In the Bible view, or, if the operator is looking something up from
+        // the song view, there: as a reading in the order of service would be.
+        const frame = elements.songDisplay.hidden ? elements.biblePreviewFrame : elements.previewFrame;
+        sendSlideToProjector('bible', payload, frame, { following: true });
+        followCollectionReading();
+    }
+    followState.standing = 'following';
+    followState.title = payload.title;
+    renderFollow();
+}
+
+function followReadingIsLive() {
+    const { reading } = followState;
+    return !!reading && state.liveSlide?.kind === 'bible'
+        && state.liveSlide.payload.title === `${reading.book.name} ${reading.chapter}:${reading.verse}`;
+}
+
+function bibleChapterOpen() {
+    return bibleState.openBook && `${bibleState.openBook.code}-${bibleState.openChapter}`;
+}
+
+function operatorInBible() {
+    return !document.getElementById('biblePanel').classList.contains('hidden');
+}
+
+// The Bible view shows what Follow has put there, not what the operator went
+// to look up: the next song may take its place.
+function followOpenedBible() {
+    return !!followState.bibleOpened && followState.bibleOpened === bibleChapterOpen() && !operatorInBible();
+}
+
+// The chapter followed is opened in the Bible view, as if the operator had, and
+// the verse marked. Unless they are in the Bible or the messages themselves:
+// then they are left there, and only a verse of the chapter they have open is
+// marked. `back`: they have just come back from there.
+function followOpenBible({ back = false } = {}) {
+    const { book, chapter, verse, verses } = followState.reading;
+    const key = `${book.code}-${chapter}`;
+    const elsewhere = operatorInBible() || (!back
+        && (!elements.messageDisplay.hidden || (!elements.bibleDisplay.hidden && !followOpenedBible())));
+    if (elsewhere && bibleChapterOpen() !== key) return;
+    if (bibleChapterOpen() !== key) {
+        Object.assign(bibleState, { expandedBook: book.code, openBook: book, openChapter: chapter, verses });
+    }
+    bibleState.activeVerse = verse;
+    renderBibleVerseGrid();
+    if (elsewhere) return;
+    followState.bibleOpened = key;
+    setContentView('bible');
+    document.querySelector('#bibleVerseGrid .active')?.scrollIntoView?.({ block: 'nearest' });
+}
+
 // A chorus comes round more than once in the running order. The next time
 // round is the one meant, so that Next, once the operator takes over, goes on
 // from the verse just sung and not from the first.
@@ -110,8 +193,20 @@ function followToVerse(verse) {
 // The order of service moves on with the singing, for the same reason: the
 // next item is the one after this song.
 function followCollection() {
+    followCollectionTo((entry) => entry.song_id === state.currentSong.id);
+}
+
+// A reading in the order of service, from its first verse on.
+function followCollectionReading() {
+    const { book, chapter, verse } = followState.reading;
+    followCollectionTo((entry) => {
+        const planned = entry.item_type === 'bible' && parseReference(entry.reference || '');
+        return !!planned && planned.book.code === book.code && planned.chapter === chapter && (planned.verse || 1) <= verse;
+    });
+}
+
+function followCollectionTo(isIt) {
     if (!state.openCollection) return;
-    const isIt = (entry) => entry.song_id === state.currentSong.id;
     let pos = state.openCollection.songs.findIndex((entry, i) => i >= state.collectionPosition && isIt(entry));
     if (pos === -1) pos = state.openCollection.songs.findIndex(isIt);
     if (pos === -1) return;
@@ -121,11 +216,17 @@ function followCollection() {
 }
 
 // Back from the Bible or the messages, by the Library or Collections tab: the
-// song followed is shown again. Without this only a click on a song would
-// bring it back, and that takes over.
-function followShowSong() {
-    if (!followState.on || followState.paused || !state.currentSong || state.liveSlide) return;
-    renderSongDisplay();
+// song or the verse followed is shown again. Without this only a click on a
+// song would bring it back, and that takes over.
+function followShowAgain() {
+    if (!followState.on || followState.paused) return;
+    if (followReadingIsLive()) {
+        followOpenBible({ back: true });
+        state.liveSlide.previewFrame = elements.biblePreviewFrame;
+        updateLivePreview();
+    } else if (state.currentSong && !state.liveSlide) {
+        renderSongDisplay();
+    }
 }
 
 // ---- On and off -----------------------------------------------------------------
@@ -133,7 +234,7 @@ function followShowSong() {
 function followIsOff() {
     followState.run++;
     followState.on = followState.starting = followState.paused = false;
-    followState.last = null;
+    followState.last = followState.reading = followState.bibleOpened = null;
     followState.silent = false;
     renderFollow();
 }
@@ -225,7 +326,7 @@ function renderFollow() {
     elements.followBtn.classList.toggle('active', on && !paused);
     elements.followBtn.setAttribute('aria-pressed', String(on));
     elements.followBtn.title = on
-        ? 'Stop following and stop listening' : 'Follow the singing: listen, and keep the slides with it';
+        ? 'Stop following and stop listening' : 'Follow the singing and the reading: listen, and keep the slides with it';
     elements.followResumeBtn.classList.toggle('hidden', !(on && paused));
     elements.followStatus.textContent = followStatusText();
     elements.followStatus.classList.toggle('is-paused', on && paused);
@@ -235,7 +336,7 @@ function renderFollow() {
         : last?.heard ? `Heard: ${last.heard}` : '';
 }
 
-// ---- Settings: the microphone -------------------------------------------------------
+// ---- Settings: the microphone, and Bible verses -------------------------------------------------------
 
 async function readFollowState() {
     const status = await followInvoke('follow_state');
@@ -260,6 +361,7 @@ function renderFollowPanel() {
         elements.setFollowMicrophone.appendChild(option);
     }
     elements.setFollowMicrophone.value = chosen;
+    elements.setFollowBible.checked = state.settings.follow.bible;
 }
 
 // The Settings tab: a microphone may have been plugged in since.
@@ -283,10 +385,18 @@ async function chooseFollowMicrophone(id) {
     await startFollowing({ paused });
 }
 
+// At once, also while it is on.
+async function chooseFollowBible(show) {
+    state.settings.follow.bible = show;
+    scheduleSaveSettings();
+    if (followState.on && !followState.paused && followState.last) await followDecision(followState.last);
+}
+
 async function initFollow() {
     elements.followBtn.addEventListener('click', () => (followState.on ? stopFollowing() : startFollowing()));
     elements.followResumeBtn.addEventListener('click', resumeFollowing);
     elements.setFollowMicrophone.addEventListener('change', () => chooseFollowMicrophone(elements.setFollowMicrophone.value));
+    elements.setFollowBible.addEventListener('change', () => chooseFollowBible(elements.setFollowBible.checked));
     renderFollow();
     if (!window.__TAURI__) return;
     window.__TAURI__.event.listen('follow-decision', (event) => followDecision(event.payload));

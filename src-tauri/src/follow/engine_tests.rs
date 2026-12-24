@@ -131,6 +131,7 @@ fn a_second_of_sound_is_a_pass_and_what_is_sung_is_told_by_the_librarys_ids() {
         library,
         ids,
         vec![],
+        Bible::new(crate::bible::KJV_JSON).unwrap(),
     );
     let mut told = vec![];
     for i in 0..460 {
@@ -146,6 +147,90 @@ fn a_second_of_sound_is_a_pass_and_what_is_sung_is_told_by_the_librarys_ids() {
     slides.dedup();
     assert_eq!(slides, [(100, 0), (100, 1)]);
     assert!(ears.hear(&[0.0; RATE], false).is_err(), "a failing recogniser ends it");
+}
+
+#[test]
+fn a_verse_is_told_while_nobody_sings_and_the_song_takes_over_again() {
+    let library = made_up::library();
+    let sung = || made_up::sung(&library, 0, &[0, 1], 25.0, 0.0).into_iter().take(46).map(|r| r.text);
+    let read = super::super::verses::tests::windows(
+        "John chapter 3 verse 16 for God so loved the world that he gave his only begotten Son",
+    );
+    // Sung, nobody, read, and the same sung again.
+    let silence = vec![String::new(); 20];
+    let texts: Vec<(bool, String)> = (sung().map(|x| (true, x)))
+        .chain(silence.into_iter().chain(read).map(|x| (false, x)))
+        .chain(sung().map(|x| (true, x)))
+        .collect();
+    let mut ears = Ears::new(
+        Box::new(Script(texts.iter().map(|x| x.1.clone()).collect(), Arc::default())),
+        Box::new(|| None),
+        library.clone(),
+        (0..library.songs.len() as i64).collect(),
+        vec![],
+        Bible::new(crate::bible::KJV_JSON).unwrap(),
+    );
+    let john = Scripture { book: "43N".into(), chapter: 3, verse: 16 };
+    let (mut slides, mut sung_for) = (vec![], 0);
+    for (second, (singing, _)) in texts.iter().enumerate() {
+        let sound: Vec<f32> =
+            (second * RATE..(second + 1) * RATE).map(|i| if *singing { chord(i) } else { 0.0 }).collect();
+        let d = ears.hear(&sound, false).unwrap().unwrap();
+        assert!(d.song_id.is_none() || d.bible.is_none(), "one or the other");
+        // It takes some seconds of sound to tell that they sing.
+        sung_for = if *singing { sung_for + 1 } else { 0 };
+        assert!(d.bible.is_none() || sung_for < 12, "no verse while they sing");
+        assert!(d.bible.iter().all(|b| *b == john));
+        if d.bible.is_some() || d.song_id.is_some() {
+            slides.push((d.bible.is_some(), d.verse_index));
+        }
+    }
+    slides.dedup();
+    let (song, verse) = (|v| (false, Some(v)), (true, None));
+    let at = slides.iter().position(|s| *s == verse).expect("the verse");
+    // The next slide may still go up as the last words fade.
+    assert!(slides[..at].starts_with(&[song(0), song(1)]), "{slides:?}");
+    assert!(slides[at + 1..].ends_with(&[song(0), song(1)]), "{slides:?}");
+}
+
+// The song's slide that was up stays believed in through a pause. It must not
+// push the verse aside for that alone.
+#[test]
+fn a_loud_reader_taken_for_singing_does_not_bring_the_last_song_back() {
+    let library = made_up::library();
+    let sung: Vec<String> =
+        made_up::sung(&library, 0, &[0], 25.0, 0.0).into_iter().take(21).map(|r| r.text).collect();
+    let read = super::super::verses::tests::windows(
+        "John chapter 3 verse 16 for God so loved the world that he gave his only begotten Son that whosoever \
+         believeth in him should not perish",
+    );
+    let (songs, seconds) = (sung.len(), sung.len() + read.len());
+    let mut ears = Ears::new(
+        Box::new(Script(sung.into_iter().chain(read).collect(), Arc::default())),
+        Box::new(|| None),
+        library.clone(),
+        (0..library.songs.len() as i64).collect(),
+        vec![],
+        Bible::new(crate::bible::KJV_JSON).unwrap(),
+    );
+    let mut verse = None;
+    for second in 0..seconds {
+        // After the song nobody sings for a moment; then the detector errs.
+        if second == songs {
+            ears.gate = Gate::new(SingSettings::default());
+        }
+        if verse.is_some_and(|at| second > at + 1) {
+            ears.gate.sing.state = true;
+        }
+        let sound = vec![0.0; RATE];
+        let sound = if second < songs { (0..RATE).map(chord).collect() } else { sound };
+        let d = ears.hear(&sound, false).unwrap().unwrap();
+        if d.bible.is_some() {
+            verse = verse.or(Some(second));
+        }
+        assert!(second < songs || d.song_id.is_none() || verse.is_none(), "second {second}: {d:?}");
+    }
+    assert!(verse.is_some());
 }
 
 // ---- Against the bench ------------------------------------------------------
@@ -347,12 +432,20 @@ fn a_recorded_service_reaches_the_operator_window() {
     follow.start(None, collection, super::super::tell_operator(app.handle().clone())).unwrap();
 
     let (mut n, mut last, mut log) = (0, None, vec![]);
+    let (mut read, mut verses) = (serde_json::Value::Null, vec![]);
     let why = loop {
         match events.recv_timeout(Duration::from_secs(120)).expect("the operator window hears of it") {
             Err(why) => break why,
             Ok(payload) => {
                 n += 1;
                 let d: serde_json::Value = serde_json::from_str(&payload).unwrap();
+                if d["bible"] != read {
+                    read = d["bible"].clone();
+                    println!("{}:{:02} {read}", (from + n) / 60, (from + n) % 60);
+                    if !read.is_null() {
+                        verses.push((from + n, read.clone()));
+                    }
+                }
                 let slide = d["song_id"].as_i64().zip(d["verse_index"].as_u64());
                 if slide.is_some() && slide != last {
                     last = slide;
@@ -366,10 +459,10 @@ fn a_recorded_service_reaches_the_operator_window() {
         }
     };
     let took = started.elapsed().as_secs_f64();
-    println!("{n} decisions, {} slides, {why}; {} s heard in {took:.0} s", log.len(), to - from);
+    println!("{n} decisions, {} slides, {} verses, {why}; {} s heard in {took:.0} s", log.len(), verses.len(), to - from);
     if let Some(out) = std::env::var_os("FOLLOW_OUT") {
         std::fs::write(out, serde_json::to_string(&log).unwrap()).unwrap();
     }
-    assert!(n + 5 >= to - from && !log.is_empty());
+    assert!(n + 5 >= to - from && log.len() + verses.len() > 0);
 }
 

@@ -244,7 +244,7 @@ Song library and uploaded backgrounds are stored in `~/Library/Application Suppo
 
 ### Follow (not in releases yet)
 
-The slides can keep up with the singing: a listening engine hears which song is being sung and where in it. It is only in builds with the cargo feature `follow`, and even there nothing shows until its model file is in place.
+The slides can keep up with the singing: a listening engine hears which song is being sung and where in it. While nobody sings, it hears which Bible verse is announced or read aloud, and shows that (Settings → Follow can turn this part off). It is only in builds with the cargo feature `follow`, and even there nothing shows until its model file is in place.
 
 ```bash
 cd src-tauri         # cargo must be run from here: .cargo/config.toml sets how whisper.cpp is built
@@ -254,9 +254,11 @@ cargo test --features follow
 
 This also needs CMake, a C++ compiler and libclang; on Linux, `libasound2-dev`. The model goes in a `models` folder beside the song library, as `follow-base.bin` (82 MB) and, for computers too slow for it, `follow-tiny.bin` (44 MB): the `base.en` and `tiny.en` of [FUTO's whisper-acft](https://github.com/futo-org/whisper-acft) (Apache-2.0), as `q8_0`. Ordinary Whisper models are not trained for the short stretches of sound used here.
 
-`src-tauri/src/follow.rs` explains the parts. The deciding ones, `follow/sing.rs` and `follow/decide.rs`, are ports of `research/follow`, with its settings under the same names; change the Python first, where it can be scored. `tests/follow-parity.py` and the ignored test `parity_with_the_bench` check that both decide the same, and `a_recorded_service_reaches_the_operator_window` plays a recording through the whole of it. `frontend/js/follow.js` carries out the decisions and gives way to the operator.
+`src-tauri/src/follow.rs` explains the parts. The deciding ones, `follow/sing.rs`, `follow/decide.rs` and `follow/verses.rs`, are ports of `research/follow`, with its settings under the same names; change the Python first, where it can be scored. `tests/follow-parity.py` and the ignored tests `parity_with_the_bench` and `verses_parity_with_the_bench` check that both decide the same (the second also without any recording, on text made from the KJV), and `a_recorded_service_reaches_the_operator_window` plays a recording through the whole of it. `frontend/js/follow.js` carries out the decisions and gives way to the operator.
 
 **On macOS 10.15 and Intel Macs.** HymnBeam supports macOS 10.15, which takes three measures: whisper.cpp is built without BLAS, which would need macOS 13.3 (`src/follow/whisper.cmake`, instead of a patched `whisper-rs-sys`); CoreAudio is linked weakly, because `cpal` mentions functions of macOS 14.2 (`build.rs`); and AVX and F16C are asked for by name, or the Intel half of a build made on Apple Silicon would have neither (`.cargo/config.toml`). `tests/follow-macos-check.py` checks all three on a finished build, along with every other system function the app needs. It cannot replace running it on such a Mac, which nobody has done yet. The microphone's text in `src-tauri/Info.plist` should appear when Follow is first turned on, and probably again after each update, as the app is not signed with a Developer ID.
+
+**AVX2.** On Intel and AMD, whisper.cpp is built for AVX and F16C, and the app says so and does without Follow where they are missing. Its matrix multiplication, where most of the time goes, is in the build a second time for AVX2 and FMA, and used where the processor has them (`src/follow/sgemm-avx2.cpp` and `whisper.cmake`). `tests/follow-macos-check.py --cpu` checks that nothing else needs them. After changing any of these files, run `cargo clean --release -p whisper-rs-sys`.
 
 **How fast it is.** `python3 tests/follow-speed.py <folder>` fetches the models and a free recording, and times the app's own listener on the computer it is run on. Follow needs a pass well within a second; the app falls back to one thread and then to the small model where it is slower. `.github/workflows/follow.yml` does the same on GitHub's machines when asked, by hand or by a push with `[speed]` in its last commit message. Those are not old laptops: the slow computers it must also run on still have to be measured.
 

@@ -27,6 +27,11 @@ const hear = async (song, verse, confidence = 0.95) => {
     await app.emit('follow-decision', { song_id: song?.id ?? null, verse_index: verse ?? null, confidence, heard: 'some words' });
     await app.settle(20);
 };
+/** The same, for a Bible verse: book code, chapter, verse. */
+const read = async (book, chapter, verse) => {
+    await app.emit('follow-decision', { song_id: null, verse_index: null, bible: { book, chapter, verse }, confidence: 1, heard: 'some words' });
+    await app.settle(20);
+};
 const ask = async (action) => { await app.emit('remote-action', JSON.stringify(action)); await app.settle(20); };
 
 async function boot(options = {}) {
@@ -425,4 +430,172 @@ test('a microphone that gives no sound at all is said in the status bar, until s
     await app.click('#followBtn');
     await app.settle(20);
     assert.equal(status(), 'Follow: listening');
+});
+
+// ---- Bible verses ---------------------------------------------------------------
+
+const sentSlides = () => called('send_to_projector').filter(i => i.args.event === 'update-lyrics').map(i => JSON.parse(i.args.payload));
+
+test('a verse read goes on screen as the Bible view would show it, and moves on with the reader', async () => {
+    await bootFollowing();
+    await app.eval("lookupAndProjectReference({ book: { code: '19O', name: 'Psalms' }, chapter: 23, verse: 1 })");
+    const own = sentSlides().at(-1);
+    await app.click('#followResumeBtn');
+    await hear(holyHolyHoly, 1);
+    await app.click('#libraryTabBtn');
+    assert.deepEqual(shownView(), ['songDisplay']);
+
+    await read('19O', 23, 1);
+    assert.deepEqual(sentSlides().at(-1), own, 'the very slide the operator would have shown');
+    assert.deepEqual(shownView(), ['bibleDisplay']);
+    assert.equal(app.$('#bibleDisplayTitle').textContent, 'Psalms 23:1');
+    assert.equal(app.$('#libraryTabBtn').classList.contains('active'), true, 'the side bar is left alone');
+    assert.equal(status(), 'Following Psalms 23:1');
+
+    const before = sentCount();
+    await read('19O', 23, 1);
+    assert.equal(sentCount(), before, 'the same again changes nothing');
+    await read('19O', 23, 2);
+    assert.equal(app.onScreen().title, 'Psalms 23:2');
+    assert.equal(app.$('#bibleVerseGrid .active').dataset.verse, '2');
+    await read('43N', 3, 16);
+    assert.equal(app.onScreen().text, 'For God so loved the world');
+    assert.equal(sentCount(), before + 2);
+
+    // Nobody reads any more: it stays. Then they sing, and the song takes over,
+    // even at the slide it was at before.
+    await hear(null, null, 0);
+    assert.equal(status(), 'Follow: holding, unsure');
+    assert.equal(app.onScreen().title, 'John 3:16');
+    await hear(holyHolyHoly, 1);
+    assert.equal(app.onScreen().title, 'Holy, Holy, Holy');
+    assert.equal(app.onScreen().label, 'Verse 2');
+    assert.deepEqual(shownView(), ['songDisplay']);
+    await read('43N', 3, 17);
+    await hear(amazingGrace, 0);
+    assert.equal(app.onScreen().title, 'Amazing Grace');
+    assert.deepEqual(shownView(), ['songDisplay']);
+});
+
+test('taking over from a reading: the arrows step through the chapter, and Resume goes to the reader', async () => {
+    await bootFollowing();
+    await read('43N', 3, 16);
+    await app.press('ArrowRight');
+    assert.equal(app.onScreen().title, 'John 3:17');
+    assert.equal(status(), 'Follow: paused by you');
+    await read('43N', 3, 20);
+    assert.equal(app.onScreen().title, 'John 3:17');
+    await app.click('#followResumeBtn');
+    await app.settle(20);
+    assert.equal(app.onScreen().title, 'John 3:20');
+    assert.equal(status(), 'Following John 3:20');
+});
+
+test('a chapter still being fetched when the operator takes over does not come up', async () => {
+    await bootFollowing();
+    await hear(holyHolyHoly, 0);
+    app.emit('follow-decision', { song_id: null, verse_index: null, bible: { book: '43N', chapter: 3, verse: 16 }, confidence: 1, heard: '' });
+    await app.press('ArrowRight');
+    await app.settle(20);
+    assert.equal(app.onScreen().title, 'Holy, Holy, Holy');
+    assert.equal(status(), 'Follow: paused by you');
+});
+
+test('blank and logo stay up over a reading', async () => {
+    await bootFollowing();
+    await app.press(' ');
+    await read('43N', 3, 16);
+    assert.equal(app.state('isBlank'), true);
+    assert.equal(app.onScreen().isBlank, true);
+    assert.equal(app.onScreen().text, '');
+    await app.press(' ');
+    assert.equal(app.onScreen().text, 'For God so loved the world');
+    await app.press('l');
+    await read('43N', 3, 17);
+    assert.equal(app.state('showLogo'), true);
+    assert.equal(status(), 'Following John 3:17');
+});
+
+test('a verse that is not there is ignored', async () => {
+    await bootFollowing();
+    await hear(holyHolyHoly, 0);
+    for (const at of [['43N', 3, 99], ['43N', 99, 1], ['99X', 1, 1]]) {
+        await read(...at);
+        assert.equal(app.onScreen().title, 'Holy, Holy, Holy');
+        assert.equal(status(), 'Follow: holding, unsure');
+    }
+});
+
+test('an operator with a chapter or a message open is left there while the reading goes on', async () => {
+    await bootFollowing({ messages: messageLibrary });
+    await app.click('#bibleTabBtn');
+    await app.until(() => app.$('.bible-book-cell'), 'the book list');
+    await app.click('.bible-book-cell[data-code="43N"]');
+    await app.click('.bible-chapter-cell[data-chapter="3"]');
+    await app.until(() => app.$('#bibleVerseGrid .verse-card'), 'the chapter to load');
+    await read('19O', 23, 2);
+    assert.equal(app.onScreen().title, 'Psalms 23:2');
+    assert.equal(app.$('#bibleDisplayTitle').textContent, 'John 3', 'theirs is still open');
+    await read('43N', 3, 16);
+    assert.equal(app.$('#bibleDisplayTitle').textContent, 'John 3:16', 'the reader has come to it');
+    await hear(holyHolyHoly, 0);
+    assert.deepEqual(shownView(), ['bibleDisplay'], 'they opened it, so a song does not close it');
+
+    await app.eval("openMessage('58-0105M')");
+    await app.settle(20);
+    await read('19O', 23, 1);
+    assert.equal(app.onScreen().title, 'Psalms 23:1');
+    assert.deepEqual(shownView(), ['messageDisplay']);
+    assert.equal(status(), 'Following Psalms 23:1');
+    // Back from it, there is the reading.
+    const before = sentCount();
+    await app.click('#libraryTabBtn');
+    assert.deepEqual(shownView(), ['bibleDisplay']);
+    assert.equal(app.$('#bibleDisplayTitle').textContent, 'Psalms 23:1');
+    assert.equal(sentCount(), before);
+    await hear(holyHolyHoly, 0);
+    assert.deepEqual(shownView(), ['songDisplay']);
+});
+
+test('a reading in the order of service moves it on', async () => {
+    await boot();
+    await app.eval(`openCollectionDetail(${sundayService.id})`);
+    await app.settle(20);
+    await app.click('#followBtn');
+    await app.settle(20);
+    await hear(holyHolyHoly, 0);
+    await read('43N', 3, 15);
+    assert.equal(app.state('collectionPosition'), 0, 'not come to it yet');
+    await read('43N', 3, 17);
+    assert.equal(app.state('collectionPosition'), 1);
+});
+
+test('Bible verses can be switched off in Settings, at once', async () => {
+    await bootFollowing();
+    await hear(holyHolyHoly, 0);
+    await app.click('#settingsBtn');
+    await app.click('.settings-tab[data-tab="follow"]');
+    await app.settle(20);
+    const box = app.$('#setFollowBible');
+    assert.equal(box.checked, true);
+    const turn = async (on) => {
+        box.checked = on;
+        box.dispatchEvent(new app.window.Event('change'));
+        await app.sleep(300);                // the save waits 250 ms
+        assert.equal(app.sent('PUT /settings').at(-1).follow.bible, on);
+    };
+    await turn(false);
+    await read('43N', 3, 16);
+    assert.equal(app.onScreen().title, 'Holy, Holy, Holy');
+    await turn(true);
+    assert.equal(app.onScreen().title, 'John 3:16');
+    await turn(false);
+    await app.click('#settingsResetBtn');
+    assert.equal(app.state('settings.follow.bible'), false);
+    app.close();
+    await boot({ settings: { follow: { microphone: 'desk', bible: false } } });
+    assert.equal(app.state('settings.follow.bible'), false);
+    app.close();
+    await boot({ settings: { follow: { microphone: 'desk' } } });
+    assert.equal(app.state('settings.follow.bible'), true, 'on for those who never chose');
 });

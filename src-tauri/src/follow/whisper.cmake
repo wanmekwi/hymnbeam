@@ -24,3 +24,32 @@ endif()
 if(MSVC AND GGML_F16C)
     add_compile_definitions(__F16C__)
 endif()
+
+# Matrix multiplication for AVX2 and FMA beside the one for AVX, chosen when the
+# app runs: see sgemm-avx2.cpp. Added once the library it belongs to is there.
+set(HYMNBEAM_FOLLOW "${CMAKE_CURRENT_LIST_DIR}")
+function(hymnbeam_sgemm_twice)
+    get_target_property(built_for ggml-cpu COMPILE_DEFINITIONS)
+    if(NOT "GGML_AVX" IN_LIST built_for)
+        return() # not for Intel
+    endif()
+    get_target_property(ggml ggml-cpu SOURCE_DIR)
+    set(theirs "${ggml}/ggml-cpu/llamafile/sgemm.cpp")
+    if(NOT EXISTS "${theirs}")
+        message(FATAL_ERROR "whisper.cpp has moved sgemm.cpp: see src-tauri/src/follow/sgemm-avx2.cpp")
+    endif()
+    set_source_files_properties("${theirs}" TARGET_DIRECTORY ggml-cpu
+        PROPERTIES COMPILE_DEFINITIONS llamafile_sgemm=hymnbeam_sgemm_avx)
+    target_sources(ggml-cpu PRIVATE "${HYMNBEAM_FOLLOW}/sgemm-avx2.cpp" "${HYMNBEAM_FOLLOW}/sgemm-choose.c")
+    if(MSVC)
+        set(avx2 /arch:AVX2)
+    else()
+        set(avx2 -mavx2 -mfma)
+    endif()
+    set_source_files_properties("${HYMNBEAM_FOLLOW}/sgemm-avx2.cpp" TARGET_DIRECTORY ggml-cpu
+        PROPERTIES COMPILE_OPTIONS "${avx2}")
+endfunction()
+if(PROJECT_NAME STREQUAL "whisper.cpp" AND NOT HYMNBEAM_SGEMM_ASKED)
+    set(HYMNBEAM_SGEMM_ASKED TRUE)
+    cmake_language(DEFER DIRECTORY "${CMAKE_SOURCE_DIR}" CALL hymnbeam_sgemm_twice)
+endif()

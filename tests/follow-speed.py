@@ -63,11 +63,11 @@ def main(folder):
     rows=[]
     for model in ('tiny','base'):
         text,peak=run(exe,dict(FOLLOW_MODEL=files[model],FOLLOW_SOUND=files['sound']))
-        for t,n,med,p95,most,words in re.findall(r'PASS threads=(\d) passes=(\d+) median=(\d+) p95=(\d+) most=(\d+) words=([\d.]+)',text): rows.append((model,t,med,p95,most,n,words,f'{peak:.0f}'))
-    if len(rows)!=4: sys.exit('the test printed no times')
-    head=('Model','Threads','Median, ms','p95, ms','Slowest, ms','Passes','Words a pass','Peak memory, MB')
+        for t,k,n,med,p95,most,words in re.findall(r'PASS threads=(\d) kernels="(.*?)" passes=(\d+) median=(\d+) p95=(\d+) most=(\d+) words=([\d.]+)',text): rows.append((model,k,t,med,p95,most,n,words,f'{peak:.0f}'))
+    if len(rows) not in (4,8): sys.exit('the test printed no times')
+    head=('Model','Processor features','Threads','Median, ms','p95, ms','Slowest, ms','Passes','Words a pass','Peak memory, MB')
     table='\n'.join('| '+' | '.join(r)+' |' for r in [head,('---',)*len(head),*rows])
-    note=f'{cpu()}, {cores} cores{", held to two" if held else ", not held to two"}. The app moves to less work when the usual pass takes over 800 ms.\n\n**A rented server is not an old laptop.** It says that the engine works here and roughly what it costs, not how it does on the slow computers it must also run on.'
+    note=f'{cpu()}, {cores} cores{", held to two" if held else ", not held to two"}. The app uses AVX2 where the processor has it; AVX is what an older one would do, on this computer. It moves to less work when the usual pass takes over 800 ms.\n\n**A rented server is not an old laptop.** It says that the engine works here and roughly what it costs, not how it does on the slow computers it must also run on.'
     print(table+'\n\n'+note)
     if os.environ.get('GITHUB_STEP_SUMMARY'):
         with open(os.environ['GITHUB_STEP_SUMMARY'],'a',encoding='utf-8') as f: f.write(f'### A pass of the listener, {platform.system()} {platform.machine()}\n\n{table}\n\n{note}\n')

@@ -331,13 +331,14 @@ function setContentView(view) {
 
 // `keepView`: leave the operator in the Bible or the messages if that is what
 // they have open. The song is drawn all the same, for when they come back.
+// The Bible verse Follow itself had put there gives way to it.
 function renderSongDisplay({ keepView = false } = {}) {
     if (!state.currentSong) {
         setContentView('placeholder');
         return;
     }
 
-    const elsewhere = !elements.bibleDisplay.hidden || !elements.messageDisplay.hidden;
+    const elsewhere = (!elements.bibleDisplay.hidden && !followOpenedBible()) || !elements.messageDisplay.hidden;
     if (!(keepView && elsewhere)) setContentView('song');
 
     const num = state.currentSong.song_number;

@@ -1,7 +1,7 @@
 use serde::Serialize;
 use std::collections::HashMap;
 
-const KJV_JSON: &str = include_str!("../kjv.json");
+pub const KJV_JSON: &str = include_str!("../kjv.json");
 
 #[derive(Serialize)]
 pub struct BookInfo {

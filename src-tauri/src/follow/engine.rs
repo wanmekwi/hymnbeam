@@ -1,17 +1,19 @@
 // The listening engine, put together: once a second the last few seconds of
 // sound become rough text (listener.rs), the sound says whether people are
-// singing (sing.rs), and the two decide which slide should be up (decide.rs).
+// singing (sing.rs), and the two decide which slide should be up: of a song
+// while they sing (decide.rs), a Bible verse while they do not (verses.rs).
 
 use std::collections::{HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use super::decide::{words, Decider, Library, Row, Settings, SongText};
+use super::decide::{words, Decider, Library, Row, Settings, Slide, SongText};
 use super::listener::{runs_here, Listen, Whisper, WINDOW};
 use super::microphone::{SystemMicrophones, RATE};
 use super::sing::{Sing, SingSettings};
-use super::{Decision, Engine, Installed};
+use super::verses::{self, Bible, Follower, Kind, Ref};
+use super::{Decision, Engine, Installed, Scripture};
 
 // Looked for in the folder the library is in. Without at least one of them
 // there is no Follow. See "Follow" in the README for where they come from.
@@ -52,7 +54,8 @@ pub fn make(models: &[PathBuf], collection: Option<i64>) -> Result<Ears, String>
     let listener = Box::new(Whisper::open(first)?);
     let mut rest: VecDeque<PathBuf> = rest.iter().cloned().collect();
     let smaller = Box::new(move || rest.pop_front().and_then(|m| Whisper::open(&m).ok()).map(|w| Box::new(w) as _));
-    Ok(Ears::new(listener, smaller, library, ids, plan))
+    let bible = Bible::new(crate::bible::KJV_JSON)?;
+    Ok(Ears::new(listener, smaller, library, ids, plan, bible))
 }
 
 // ---- The library ------------------------------------------------------------
@@ -175,6 +178,14 @@ impl Pace {
 
 // ---- The engine -------------------------------------------------------------
 
+// The slide last decided on.
+#[derive(Clone, Copy)]
+enum Up {
+    Nothing,
+    Song { id: i64, verse: usize, p: f32 },
+    Verse(Ref),
+}
+
 type Smaller = Box<dyn FnMut() -> Option<Box<dyn Listen>> + Send>;
 
 pub struct Ears {
@@ -183,16 +194,26 @@ pub struct Ears {
     pace: Pace,
     gate: Gate,
     decider: Decider,
+    reader: Follower,
     ids: Vec<i64>,
     // The last few seconds, and what came since the last pass.
     window: VecDeque<f32>,
     fresh: Vec<f32>,
     samples: u64,
-    up: Option<(i64, usize, f32)>,
+    // The song's slide last decided on, and what is up: that, or a verse.
+    song: Up,
+    up: Up,
 }
 
 impl Ears {
-    fn new(listener: Box<dyn Listen>, smaller: Smaller, library: Arc<Library>, ids: Vec<i64>, plan: Vec<usize>) -> Self {
+    fn new(
+        listener: Box<dyn Listen>,
+        smaller: Smaller,
+        library: Arc<Library>,
+        ids: Vec<i64>,
+        plan: Vec<usize>,
+        bible: Bible,
+    ) -> Self {
         let settings = Settings::default();
         Ears {
             listener,
@@ -200,11 +221,13 @@ impl Ears {
             pace: Pace::new(),
             gate: Gate::new(settings.sing.clone()),
             decider: Decider::new(library, settings, plan),
+            reader: Follower::new(bible, verses::Settings::default()),
             ids,
             window: VecDeque::new(),
             fresh: vec![],
             samples: 0,
-            up: None,
+            song: Up::Nothing,
+            up: Up::Nothing,
         }
     }
 }
@@ -234,16 +257,30 @@ impl Engine for Ears {
         // How sure whisper.cpp is that there is no voice is not on the scale
         // the bench was tuned with, so it is left out.
         let step = self.decider.step(&Row { t, text: text.clone(), rms, ns: None, sing });
-        if let Some(slide) = step.turned {
-            self.up = Some((self.ids[slide.song], slide.verse, slide.p as f32));
+        if let Some(Slide { song, verse, p }) = step.turned {
+            self.song = Up::Song { id: self.ids[song], verse, p: p as f32 };
         }
-        let up = self.up.filter(|_| step.sure);
-        Ok(Some(Decision {
-            song_id: up.map(|u| u.0),
-            verse_index: up.map(|u| u.1),
-            confidence: up.map_or(0.0, |u| u.2),
-            heard: text,
-        }))
+        // A chapter without a verse is nothing to show yet.
+        let read = self.reader.update(t, &text, sing).into_iter().rfind(|e| e.kind != Kind::Chapter);
+        self.up = match (read, self.up) {
+            (Some(verse), _) => Up::Verse(verse.at),
+            // That someone sings is not enough to take a verse down for the last
+            // song: a loud reader may pass for it. Its words must be heard.
+            (None, Up::Verse(_)) if !(sing && step.sure && (step.heard || step.turned.is_some())) => self.up,
+            _ => self.song,
+        };
+        let mut decision = Decision { song_id: None, verse_index: None, bible: None, confidence: 0.0, heard: text };
+        match self.up {
+            Up::Song { id, verse, p } if step.sure => {
+                (decision.song_id, decision.verse_index, decision.confidence) = (Some(id), Some(verse), p);
+            }
+            Up::Verse(at) if !sing && self.reader.current(t) == Some(at) => {
+                let book = self.reader.bible.codes[at.0].clone();
+                (decision.bible, decision.confidence) = (Some(Scripture { book, chapter: at.1, verse: at.2 }), 1.0);
+            }
+            _ => {}
+        }
+        Ok(Some(decision))
     }
 }
 
