@@ -5,12 +5,16 @@ name: Follow
 # feature yet, so this is kept apart from test.yml and holds nothing up. No
 # recording of ours is used.
 #
-#   follow   the tests, without a model
+#   follow   the tests, without a model, on Windows
 #   speed    how long a pass of the listener takes, and how much memory
-#   mac      will the Mac build run on macOS 10.15 and on Intel without AVX2?
+#   mac      the tests; will the Mac build run on macOS 10.15 and on Intel
+#            without AVX2?; and the speed
 #
-# `speed` fetches 125 MB, so it runs only when asked: by hand, or by a push
-# whose last commit message has [speed] in it. What it fetches is checked, used
+# All of the Mac's is one job, because GitHub is short of Macs and drops a job
+# that has waited a quarter of an hour for one.
+#
+# The speed test fetches 125 MB, so it runs only when asked: by hand, or by a
+# push whose last commit message has [speed] in it. What it fetches is checked, used
 # and thrown away with the machine: not kept as an artifact or in the cache.
 
 on:
@@ -27,11 +31,7 @@ permissions:
 
 jobs:
   follow:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
+    runs-on: windows-latest
     timeout-minutes: 60
     steps:
       - name: Check out source
@@ -59,11 +59,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { os: macos-latest, all: '1' }  # macOS cannot hold a program to two cores
-          - { os: windows-latest, all: '0' }
-          - { os: windows-latest, all: '1' }
-    runs-on: ${{ matrix.os }}
+        all: ['0', '1']  # held to two cores, or not
+    runs-on: windows-latest
     timeout-minutes: 60
     steps:
       - name: Check out source
@@ -95,15 +92,8 @@ jobs:
         run: python tests/follow-speed.py "$RUNNER_TEMP/follow-speed"
 
   mac:
-    strategy:
-      fail-fast: false
-      matrix:
-        target: [x86_64-apple-darwin, aarch64-apple-darwin]
     runs-on: macos-latest
-    timeout-minutes: 90
-    env:
-      # What `cargo tauri build` sets from minimumSystemVersion in tauri.conf.json.
-      MACOSX_DEPLOYMENT_TARGET: '10.15'
+    timeout-minutes: 120
     steps:
       - name: Check out source
         uses: actions/checkout@v4
@@ -111,7 +101,7 @@ jobs:
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ matrix.target }}
+          targets: x86_64-apple-darwin, aarch64-apple-darwin
 
       - name: Cache cargo registry and target
         uses: actions/cache@v4
@@ -120,19 +110,44 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             src-tauri/target
-          key: ${{ runner.os }}-cargo-follow-${{ matrix.target }}-${{ hashFiles('**/Cargo.lock', 'src-tauri/.cargo/config.toml', 'src-tauri/src/follow/whisper.cmake', 'src-tauri/src/follow/sgemm-*') }}
+          key: ${{ runner.os }}-cargo-follow-all-${{ hashFiles('**/Cargo.lock', 'src-tauri/.cargo/config.toml', 'src-tauri/src/follow/whisper.cmake', 'src-tauri/src/follow/sgemm-*') }}
 
-      - name: Build the app as a release would be, with Follow
+      - name: Run backend tests with Follow
         working-directory: src-tauri
-        run: cargo build --release --locked --features follow --target ${{ matrix.target }}
+        run: cargo test --locked --features follow
 
-      - name: Check what it needs of the system and the processor
-        run: python3 tests/follow-macos-check.py ${{ matrix.target }}
+      # From here on each step runs whatever became of the one before, so that
+      # one failure does not hide another.
+      - name: Build and check the app for Intel as a release would be, with Follow
+        if: ${{ !cancelled() }}
+        env:
+          # What `cargo tauri build` sets from minimumSystemVersion in tauri.conf.json.
+          MACOSX_DEPLOYMENT_TARGET: '10.15'
+        run: |
+          (cd src-tauri && cargo build --release --locked --features follow --target x86_64-apple-darwin)
+          python3 tests/follow-macos-check.py x86_64-apple-darwin
+
+      - name: Build and check the app for Apple Silicon
+        if: ${{ !cancelled() }}
+        env:
+          MACOSX_DEPLOYMENT_TARGET: '10.15'
+        run: |
+          (cd src-tauri && cargo build --release --locked --features follow --target aarch64-apple-darwin)
+          python3 tests/follow-macos-check.py aarch64-apple-darwin
 
       # The Intel half on Apple Silicon, through Rosetta. Says that it starts and
       # works, not how fast it is; and not a failure if Rosetta is not there.
       - name: Run the tests of the Intel half
-        if: matrix.target == 'x86_64-apple-darwin'
+        if: ${{ !cancelled() }}
         continue-on-error: true
+        env:
+          MACOSX_DEPLOYMENT_TARGET: '10.15'
         working-directory: src-tauri
-        run: cargo test --release --locked --features follow --target ${{ matrix.target }}
+        run: cargo test --release --locked --features follow --target x86_64-apple-darwin
+
+      # macOS cannot hold a program to two cores.
+      - name: Measure (a rented server is not an old laptop)
+        if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[speed]')) }}
+        env:
+          FOLLOW_ALL_CORES: '1'
+        run: python3 tests/follow-speed.py "$RUNNER_TEMP/follow-speed"
