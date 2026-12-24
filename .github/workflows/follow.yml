@@ -10,8 +10,9 @@ name: Follow
 #   mac      the tests; will the Mac build run on macOS 10.15 and on Intel
 #            without AVX2?; and the speed
 #
-# All of the Mac's is one job, because GitHub is short of Macs and drops a job
-# that has waited a quarter of an hour for one.
+# GitHub is short of Apple Silicon Macs and drops a job that has waited a quarter
+# of an hour for one. So there is one job for those, and what matters most, the
+# checks for older Macs, is done on an Intel one, for both kinds.
 #
 # The speed test fetches 125 MB, so it runs only when asked: by hand, or by a
 # push whose last commit message has [speed] in it. What it fetches is checked, used
@@ -92,7 +93,11 @@ jobs:
         run: python tests/follow-speed.py "$RUNNER_TEMP/follow-speed"
 
   mac:
-    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15-intel, macos-latest]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 120
     steps:
       - name: Check out source
@@ -110,7 +115,7 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             src-tauri/target
-          key: ${{ runner.os }}-cargo-follow-all-${{ hashFiles('**/Cargo.lock', 'src-tauri/.cargo/config.toml', 'src-tauri/src/follow/whisper.cmake', 'src-tauri/src/follow/sgemm-*') }}
+          key: ${{ matrix.os }}-cargo-follow-all-${{ hashFiles('**/Cargo.lock', 'src-tauri/.cargo/config.toml', 'src-tauri/src/follow/whisper.cmake', 'src-tauri/src/follow/sgemm-*') }}
 
       - name: Run backend tests with Follow
         working-directory: src-tauri
@@ -119,7 +124,7 @@ jobs:
       # From here on each step runs whatever became of the one before, so that
       # one failure does not hide another.
       - name: Build and check the app for Intel as a release would be, with Follow
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.os == 'macos-15-intel' }}
         env:
           # What `cargo tauri build` sets from minimumSystemVersion in tauri.conf.json.
           MACOSX_DEPLOYMENT_TARGET: '10.15'
@@ -128,18 +133,16 @@ jobs:
           python3 tests/follow-macos-check.py x86_64-apple-darwin
 
       - name: Build and check the app for Apple Silicon
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.os == 'macos-15-intel' }}
         env:
           MACOSX_DEPLOYMENT_TARGET: '10.15'
         run: |
           (cd src-tauri && cargo build --release --locked --features follow --target aarch64-apple-darwin)
           python3 tests/follow-macos-check.py aarch64-apple-darwin
 
-      # The Intel half on Apple Silicon, through Rosetta. Says that it starts and
-      # works, not how fast it is; and not a failure if Rosetta is not there.
-      - name: Run the tests of the Intel half
-        if: ${{ !cancelled() }}
-        continue-on-error: true
+      # As released, on a real Intel Mac.
+      - name: Run the tests of the Intel build
+        if: ${{ !cancelled() && matrix.os == 'macos-15-intel' }}
         env:
           MACOSX_DEPLOYMENT_TARGET: '10.15'
         working-directory: src-tauri
