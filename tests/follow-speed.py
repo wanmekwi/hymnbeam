@@ -1,7 +1,7 @@
 """How long the app's own listener takes for a pass, and how much memory, on this computer. Follow needs one a second.
   python3 tests/follow-speed.py <folder for downloads>
 Fetches the two models and a sound that is free to use, checks them, builds the test in release mode and runs it."""
-import hashlib,json,os,platform,re,subprocess,sys
+import hashlib,json,os,platform,re,subprocess,sys,threading
 ROOT=os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # FUTO's fine-tuned Whisper models (Apache-2.0), as linked from https://github.com/futo-org/whisper-acft at
 # f0700d0f868083d2c2b8735b54d02fc82852e688. Those links carry no version, so the checksum is what pins them.
@@ -41,7 +41,7 @@ def two_cores():
 def run(exe,env):
     """(what it printed, the most memory it had, in MB)"""
     p=subprocess.Popen([exe,'--ignored','--nocapture','--exact','follow::listener::tests::how_long_a_pass_takes_here'],env={**os.environ,**env},stdout=subprocess.PIPE,text=True)
-    text=p.stdout.read()
+    late=threading.Timer(900,p.kill); late.start(); text=p.stdout.read(); late.cancel()
     if sys.platform=='win32':
         import ctypes; from ctypes import wintypes as w
         code=p.wait()
@@ -58,8 +58,8 @@ def main(folder):
     # From src-tauri, for its .cargo/config.toml.
     b=subprocess.run(['cargo','test','--release','--locked','--features','follow','--no-run','--message-format=json'],cwd=ROOT+'/src-tauri',check=True,stdout=subprocess.PIPE,text=True,encoding='utf-8')
     exe=[d['executable'] for d in map(json.loads,filter(lambda l:l.startswith('{'),b.stdout.splitlines())) if d.get('executable') and d.get('profile',{}).get('test')][-1]
-    cores=os.cpu_count(); held=two_cores()
-    print(f'\n{platform.platform()}, {platform.machine()}\n{cpu()}, {cores} cores'+(', held to two of them' if held else ', all of them free to use (this system cannot be held to two)'))
+    cores=os.cpu_count(); held=os.environ.get('FOLLOW_ALL_CORES')!='1' and two_cores()
+    print(f'\n{platform.platform()}, {platform.machine()}\n{cpu()}, {cores} cores'+(', held to two of them' if held else ', all of them free to use'))
     rows=[]
     for model in ('tiny','base'):
         text,peak=run(exe,dict(FOLLOW_MODEL=files[model],FOLLOW_SOUND=files['sound']))

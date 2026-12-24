@@ -59,9 +59,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest]
+        include:
+          - { os: macos-latest, all: '1' }  # macOS cannot hold a program to two cores
+          - { os: windows-latest, all: '0' }
+          - { os: windows-latest, all: '1' }
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 90
+    timeout-minutes: 60
     steps:
       - name: Check out source
         uses: actions/checkout@v4
@@ -88,6 +91,7 @@ jobs:
         shell: bash
         env:
           PYTHONUTF8: '1'
+          FOLLOW_ALL_CORES: ${{ matrix.all }}
         run: python tests/follow-speed.py "$RUNNER_TEMP/follow-speed"
 
   mac:

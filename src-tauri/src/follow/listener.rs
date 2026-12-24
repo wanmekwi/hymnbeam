@@ -134,7 +134,12 @@ mod tests {
                 let window = window(second);
                 let began = std::time::Instant::now();
                 words += whisper.hear(&window, threads).unwrap().split_whitespace().count();
-                began.elapsed().as_secs_f64() * 1e3
+                let ms = began.elapsed().as_secs_f64() * 1e3;
+                // At once, so that a pass that never ends can be told from slow ones.
+                if second < 3 || ms > 2000.0 {
+                    eprintln!("threads={threads} second={second}: {ms:.0} ms");
+                }
+                ms
             };
             // The first few read the model in.
             for second in 0..3 {
