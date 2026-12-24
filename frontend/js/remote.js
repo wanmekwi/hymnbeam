@@ -256,6 +256,9 @@ async function runRemoteAction(raw) {
     try { if (typeof action === 'string') action = JSON.parse(action); } catch (e) { return; }
     if (!action || typeof action !== 'object') return;
     const direction = action.dir === -1 ? -1 : 1;
+    // As at the computer, all but blank and logo take over from Follow, and at
+    // once: a passage or a sermon can take a moment to be read.
+    if (action.action !== 'blank' && action.action !== 'logo') followTakeOver();
     try {
         switch (action.action) {
             // On or back, whatever is on screen: as the arrow keys.

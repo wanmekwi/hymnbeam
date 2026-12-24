@@ -219,16 +219,23 @@ function searchSongs(query) {
 }
 
 
-async function loadSong(songId) {
+// Opens a song and puts it on screen, from its first verse or from `verse`.
+// `wanted`, if given, is asked once the song has been read whether it still is;
+// `following`: this is Follow's doing, not the operator's.
+async function loadSong(songId, { verse = 0, wanted = null, following = false } = {}) {
+    // At once, not when the song has been read: Follow must not get in between.
+    if (!following) followTakeOver();
     try {
         const response = await fetch(`${API_URL}/songs/${songId}`);
         if (!response.ok) throw new Error('Failed to load song');
-        state.currentSong = await response.json();
-        state.currentVerseIndex = 0;
-        state.navPosition = 0;
+        const song = await response.json();
+        if (wanted && !wanted(song)) return false;
+        state.currentSong = song;
+        state.currentVerseIndex = verse;
         buildNavigationOrder();
+        state.navPosition = Math.max(0, state.navigationOrder.indexOf(verse));
         renderSongDisplay();
-        sendToProjector();
+        sendToProjector({ following });
         return true;
     } catch (error) {
         console.error('Error loading song:', error);

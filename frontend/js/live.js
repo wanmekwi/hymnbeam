@@ -95,7 +95,10 @@ function updatePreview(_text) {
 
 // The song's current verse goes on screen, replacing whatever Bible verse or
 // message paragraph was live.
-async function sendToProjector() {
+//
+// Anything but Follow choosing a slide, here or below, takes over from it.
+async function sendToProjector({ following = false } = {}) {
+    if (!following) followTakeOver();
     state.liveSlide = null;
     updatePreview();
     await postToProjector(buildProjectorPayload());
@@ -111,6 +114,7 @@ async function sendToProjector() {
 // verses; `keepBlank` is for stepping on with the arrow keys, which, as with
 // a song's verses, leaves a blank screen blank.
 function sendSlideToProjector(kind, payload, previewFrame, { keepBlank = false } = {}) {
+    followTakeOver();
     state.liveSlide = { kind, payload, previewFrame };
     // The Blank button must agree with the screen, or the next Space would
     // seem to do nothing.
@@ -134,10 +138,15 @@ function postLiveSlide() {
 }
 
 // Put whatever is live back on screen, after blank, logo or the projector
-// opening changed what the screen should show.
+// opening changed what the screen should show. No slide is chosen here, so it
+// does not take over from Follow.
 function resendLive() {
-    if (state.liveSlide) postLiveSlide();
-    else sendToProjector();
+    if (state.liveSlide) {
+        postLiveSlide();
+        return;
+    }
+    updatePreview();
+    postToProjector(buildProjectorPayload());
 }
 
 async function postToProjector(payload) {
@@ -383,6 +392,8 @@ function renderAlertRecents() {
 // next or previous verse of its chapter, and otherwise the song goes to its
 // next or previous verse. The arrow keys and the remote control both come here.
 function stepLive(direction, { screen = false, repeat = false } = {}) {
+    // Even at the end of a song, where there is nothing to step to.
+    followTakeOver();
     if (stepLiveMessage(direction, { screen, repeat })) return;
     if (stepLiveBible(direction)) return;
     navigateVerse(direction);
@@ -394,13 +405,14 @@ function stepLive(direction, { screen = false, repeat = false } = {}) {
 // song to that verse. A message has no verses to go to, and stays as it is: a
 // stray digit must not take it off the screen for the song open behind it.
 function jumpLive(index) {
+    followTakeOver();
     if (state.liveSlide?.kind === 'message') return;
     if (goToLiveBibleVerse(index + 1)) return;
     jumpToVerse(index);
 }
 
 
-function navigateVerse(direction) {
+function navigateVerse(direction, { following = false } = {}) {
     if (!state.currentSong) return;
 
     const newNavPos = state.navPosition + direction;
@@ -408,7 +420,7 @@ function navigateVerse(direction) {
         state.navPosition = newNavPos;
         state.currentVerseIndex = state.navigationOrder[newNavPos];
         renderSongDisplay();
-        sendToProjector();
+        sendToProjector({ following });
     }
 }
 

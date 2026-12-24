@@ -242,6 +242,10 @@ The frontend tests (`tests/`) load `frontend/index.html` and its scripts unmodif
 
 Song library and uploaded backgrounds are stored in `~/Library/Application Support/HymnBeam/`.
 
+### Follow (not in the app yet)
+
+The slides can be made to keep up with the singing by a listening engine, but none is installed, so nothing listens and the operator window shows no sign of it. What is ready is everything around one: `src-tauri/src/follow.rs` says what an engine is and where it plugs in (`installed()`), and `frontend/js/follow.js` carries out its decisions and gives way to the operator. `tests/follow.test.js` runs the operator's side with a stand-in engine.
+
 ---
 
 ## Project Structure
@@ -260,6 +264,7 @@ hymnbeam/
 │   ├── src/backgrounds.rs# Background image upload + serving
 │   ├── src/bible.rs      # KJV Bible lookup + FTS5 search
 │   ├── src/remote.rs     # Opt-in remote control: pairing + a narrow LAN server
+│   ├── src/follow.rs     # Following the singing: where a listening engine plugs in (none yet)
 │   └── tauri.conf.json   # Bundle config
 ├── frontend/             # Web UI loaded by the Tauri webview
 │   ├── index.html        # Operator window

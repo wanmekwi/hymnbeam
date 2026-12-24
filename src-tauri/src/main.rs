@@ -7,6 +7,7 @@ mod bible;
 mod collections;
 mod db;
 mod export;
+mod follow;
 mod import;
 #[cfg(target_os = "macos")]
 mod macos_dock;
@@ -400,8 +401,18 @@ fn main() {
             remote::remote_start,
             remote::remote_stop,
             remote::remote_status,
-            remote::remote_publish_state
+            remote::remote_publish_state,
+            follow::follow_start,
+            follow::follow_stop,
+            follow::follow_state
         ])
+        // The app runs on while the projector is open, so closing the operator
+        // window alone must also close the microphone (see follow.rs).
+        .on_window_event(|window, event| {
+            if window.label() == "operator" && matches!(event, tauri::WindowEvent::Destroyed) {
+                follow::follow_stop();
+            }
+        })
         .setup(|app| {
             #[cfg(target_os = "macos")]
             macos_dock::set_dock_icon(APP_ICON);

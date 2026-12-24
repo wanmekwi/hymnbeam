@@ -176,6 +176,7 @@ function handleEscape() {
         return;
     }
     if (state.liveSlide?.kind === 'message' && clearMessageMarks()) return;
+    followTakeOver();
     state.currentSong = null;
     state.currentVerseIndex = 0;
     renderSongDisplay();

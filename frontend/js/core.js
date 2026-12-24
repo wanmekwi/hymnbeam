@@ -58,6 +58,9 @@ const DEFAULT_SETTINGS = {
     // Remote control from a tablet (remote.js): whether it is turned on again
     // at start-up. Off until the operator turns it on.
     remote: { enabled: false },
+    // Following the singing (follow.js): the microphone to listen with, by its
+    // id; null for the system's own choice. Whether it is on is never kept.
+    follow: { microphone: null },
     // Bible display overrides. While `separate` is false the projector uses the
     // song settings above for Bible verses too; when turned on, these fields
     // (seeded from the song settings the first time) drive Bible verses instead.
@@ -169,6 +172,11 @@ const elements = {
     alertLiveDot: document.getElementById('alertLiveDot'),
     blankBtn: document.getElementById('blankBtn'),
     logoBtn: document.getElementById('logoBtn'),
+    followControls: document.getElementById('followControls'),
+    followBtn: document.getElementById('followBtn'),
+    followResumeBtn: document.getElementById('followResumeBtn'),
+    followStatus: document.getElementById('followStatus'),
+    setFollowMicrophone: document.getElementById('setFollowMicrophone'),
     importModal: document.getElementById('importModal'),
     closeModal: document.getElementById('closeModal'),
     dropZone: document.getElementById('dropZone'),

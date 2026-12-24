@@ -228,6 +228,36 @@ body {
     border-color: var(--accent-hover);
 }
 
+/* Follow, and beside it, once the operator has taken over, the way back. */
+.follow-controls {
+    display: flex;
+    gap: 6px;
+}
+
+.follow-controls.hidden,
+#followResumeBtn.hidden {
+    display: none;
+}
+
+#followResumeBtn {
+    border-color: var(--accent);
+    color: var(--accent);
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+/* The two of them take little more room than the one did. */
+.follow-controls.is-paused #followBtn .btn-label {
+    display: none;
+}
+
+/* With Follow in it, a narrow header has no room for the app's name too. */
+@media (max-width: 1160px) {
+    .header.has-follow .logo-text {
+        display: none;
+    }
+}
+
 /* A narrow window keeps the screen controls' words and drops the library's. */
 @media (max-width: 1040px) {
     #exportBtn .btn-label,
@@ -958,6 +988,16 @@ body {
 
 .status-bar-update:hover { opacity: 1; text-decoration: underline; }
 .status-bar-update[hidden] { display: none; }
+
+.status-bar-follow {
+    max-width: 320px;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.status-bar-follow[hidden] { display: none; }
+.status-bar-follow.is-paused { color: var(--accent); }
 
 .status-bar-version { opacity: 0.7; font-variant-numeric: tabular-nums; }
 
@@ -3287,6 +3327,11 @@ button.message-show-all:hover {
     border-radius: 50%;
     background: #4ade80;
     box-shadow: 0 0 0 2px var(--bg-tertiary);
+}
+
+/* As tall as the list of tabs, so the foot of the dialog is below them all. */
+.settings-panel[data-panel="follow"] {
+    min-height: 290px;
 }
 
 /* Settings → Remote: the code to scan, and beside it what it says. */

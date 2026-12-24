@@ -41,6 +41,8 @@ function initMenuEvents() {
         // "live" indicator so it doesn't falsely claim an alert is up.
         clearAlert();
         setProjectorButton(false);
+        // Nor is there anything left to follow for: no listening on unnoticed.
+        stopFollowing();
     });
 }
 
@@ -628,6 +630,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     initMessageListeners();
     initSettingsDialog();
     initRemote();
+    initFollow();
     initMenuEvents();
     initPreviewLayout();
     initStatusBar();

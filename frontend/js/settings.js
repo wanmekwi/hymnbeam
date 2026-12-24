@@ -121,6 +121,7 @@ function mergeSettings(saved) {
         if (saved.transition) Object.assign(out.transition, saved.transition);
         if (saved.logo) Object.assign(out.logo, saved.logo);
         if (saved.remote && typeof saved.remote === 'object') out.remote.enabled = saved.remote.enabled === true;
+        if (typeof saved.follow?.microphone === 'string') out.follow.microphone = saved.follow.microphone || null;
         if (saved.bible && typeof saved.bible === 'object') {
             const sb = saved.bible;
             out.bible.separate = !!sb.separate;
@@ -440,7 +441,9 @@ async function restoreBackup(name) {
             method: 'POST',
         });
         if (!res.ok) throw new Error(`Restore failed (${res.status})`);
-        // The whole library may have changed — reset anything pointing at it.
+        // The whole library may have changed — reset anything pointing at it,
+        // the listening engine too.
+        stopFollowing();
         state.currentSong = null;
         state.currentVerseIndex = 0;
         renderSongDisplay();
@@ -643,12 +646,15 @@ function initSettingsDialog() {
             document.querySelector(`.settings-panel[data-panel="${tab.dataset.tab}"]`).classList.add('active');
             const isLibrary = tab.dataset.tab === 'library';
             const isRemote = tab.dataset.tab === 'remote';
+            const isFollow = tab.dataset.tab === 'follow';
+            const notDisplay = isLibrary || isRemote || isFollow;
             // Neither the preview nor the Songs/Bible target applies to the
             // tabs that are not about the display.
-            document.querySelector('.settings-body').classList.toggle('library-mode', isLibrary || isRemote);
-            elements.settingsTargetRow.classList.toggle('hidden', isLibrary || isRemote);
+            document.querySelector('.settings-body').classList.toggle('library-mode', notDisplay);
+            elements.settingsTargetRow.classList.toggle('hidden', notDisplay);
             if (isLibrary) refreshLibraryPanel();
             if (isRemote) refreshRemotePanel();
+            if (isFollow) refreshFollowPanel();
         });
     });
 
@@ -848,11 +854,11 @@ function initSettingsDialog() {
     });
 
     elements.settingsResetBtn.addEventListener('click', () => {
-        // The display goes back to its defaults; whether the remote is on is
-        // not a display setting, and stays as it is.
-        const remote = state.settings.remote;
+        // The display goes back to its defaults; whether the remote is on, and
+        // the microphone Follow uses, are not display settings, and stay.
+        const { remote, follow } = state.settings;
         state.settings = mergeSettings(null);
-        state.settings.remote = remote;
+        Object.assign(state.settings, { remote, follow });
         settingsTarget = 'song';
         syncSettingsForm();
         onSettingsChanged();

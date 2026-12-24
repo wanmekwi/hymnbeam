@@ -91,6 +91,8 @@ async function performImport(files, replace) {
         const replaced = replace && !replaceNext;
         if (replaced) {
             // The whole old library is gone — drop any state that points at it.
+            // The engine knows the old songs by ids that may now be others'.
+            stopFollowing();
             state.currentSong = null;
             state.currentVerseIndex = 0;
             renderSongDisplay();

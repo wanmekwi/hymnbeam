@@ -378,6 +378,7 @@ function collectionEntryIcon(type) {
 async function activateCollectionEntry(pos) {
     const entry = state.openCollection?.songs[pos];
     if (!entry) return;
+    followTakeOver();
     state.collectionPosition = pos;
     state.collectionGap = null;
     const type = entry.item_type || 'song';
@@ -533,6 +534,7 @@ function closeCollectionAddMenu() {
 
 
 async function navigateCollection(direction) {
+    followTakeOver();
     const to = collectionStepTarget(direction);
     if (to !== -1) await activateCollectionEntry(to);
 }
