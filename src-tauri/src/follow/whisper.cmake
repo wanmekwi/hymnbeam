@@ -11,6 +11,13 @@ if(APPLE AND PROJECT_NAME STREQUAL "whisper.cpp" AND NOT GGML_BLAS
     add_library(ggml-blas STATIC "${CMAKE_BINARY_DIR}/no-blas.c")
 endif()
 
+# The cmake crate (0.1.58) drops the optimisation flags for Microsoft's compiler,
+# which makes listening some twenty times slower.
+if(MSVC)
+    add_compile_options(/O2 /Ob2)
+    add_compile_definitions(NDEBUG)
+endif()
+
 # Microsoft's compiler has the F16C instructions but does not say so unless AVX2
 # is on too, and whisper.cpp then converts half-precision numbers one by one.
 # The app checks for F16C before it opens a model (runs_here in listener.rs).

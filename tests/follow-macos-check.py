@@ -69,7 +69,7 @@ def built_for(f):
 def main(triple,target):
     arch='x86_64' if triple.startswith('x86_64') else 'arm64'; oldest='10.15' if arch=='x86_64' else '11.0'
     base=f'{target}/{triple}/release'; app=f'{base}/hymnbeam'
-    libs=sorted({os.path.realpath(p) for p in glob.glob(f'{base}/build/whisper-rs-sys-*/out/lib*/*.a')})
+    libs=sorted({os.path.realpath(p) for p in glob.glob(f'{base}/build/**/out/lib*/*.a',recursive=True) if '/whisper-rs-sys' in p})
     cpus=[p for p in libs if p.endswith('/libggml-cpu.a')]
     say(os.path.exists(app) and len(cpus)==1,f'{triple}: one app and one whisper.cpp',[app]+libs)
     if FAILED: return
