@@ -54,6 +54,23 @@ gain (11 to 4, songs only). So take the improvement on the tuned songs as partly
 outside songs most wrong slides come as a song is announced or just after it has ended. A new song also shows two weak spots: turning
 6 to 9 s early (615), and finding one-slide songs late (886, 315). `jan`'s song ends have not been rechecked.
 
+### Tried and rejected: four more decision rules
+
+Aimed at turns just after a song and songs shown when only announced: (1) a song named at under half the loudness of late is only
+announced, unless it stays the clear choice for 10 s; (2) after the last verse a turn back to a verse needs `jump`, not `over`;
+(3) after 30 s without singing the song is dropped; (4) no turn on the clock alone once no word of the slide was heard for 30 s.
+Chosen on `mar` and `aug` among some 90 settings, then scored once on `jan`, frozen. On time, wrong slides; means of 8 lossy runs:
+
+| base, no order of service | Before | With the four rules |
+|---|---|---|
+| `mar` (54) | 31.6, 14.0 | 33.2, 9.0 |
+| `aug` (59) | 31.5, 11.9 | 32.9, 7.6 |
+| `jan` (25), **held out**, single run | 15, 4 | **9, 6** |
+| `jan`, mean wrong | 4.5 | 5.9 |
+
+Better on both tuned services, worse on the held-out one, so not adopted. Which rule fails on `jan` was not looked into: that would be
+tuning on it. Two services are now too few to choose rules with; try these again when there are more recordings.
+
 ## Decisions retuned on the app's own words, 25 Dec 2026 (later the same day)
 
 Only the decision rules in `drive.py` changed, not the tracker. Tuned on `mar` and `aug` alone. Words only, 1.0 s delay, no order of service; means of 8 runs that each lose a tenth of the passes (`noise.py`),
