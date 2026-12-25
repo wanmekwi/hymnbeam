@@ -4,55 +4,55 @@
 // One of several plain scripts that share a single global scope; index.html
 // loads them in dependency order (see the <script> tags there).
 
-// Build the projector payload from current operator state. Both the real
-// projector window and the in-operator preview iframe consume this — same
-// shape, so any future projector-side field shows up in the preview for free.
-function buildProjectorPayload() {
-    if (!state.currentSong) return null;
-    const currentVerse = state.currentSong.verses[state.currentVerseIndex];
-    const navLen = state.navigationOrder.length;
+// The projector payload for one place in a song's sung order. The projector
+// window and the in-operator preview iframes all consume this — same shape, so
+// any future projector-side field shows up in the previews for free.
+function songSlidePayload({ song, order, pos }) {
+    const verse = song.verses[order[pos]];
     return {
-        text: state.isBlank ? '' : (currentVerse?.text || ''),
-        label: currentVerse?.label || '',
-        isBlank: state.isBlank,
-        title: state.currentSong.title,
-        author: state.currentSong.author,
-        musical_key: state.currentSong.musical_key,
-        songId: state.currentSong.id,
-        songNumber: state.currentSong.song_number || null,
-        verses: state.currentSong.verses.map(v => v.text),
+        text: verse?.text || '',
+        label: verse?.label || '',
+        isBlank: false,
+        title: song.title,
+        author: song.author,
+        musical_key: song.musical_key,
+        songId: song.id,
+        songNumber: song.song_number || null,
+        verses: song.verses.map(v => v.text),
         // Nav-position rather than verse-index so the audience-facing arrow
         // reflects "operator can advance to another slide" (which includes
         // chorus repeats), not just "there's a later verse in the song body".
-        hasPrev: navLen > 0 && state.navPosition > 0,
-        hasNext: navLen > 0 && state.navPosition < navLen - 1
+        hasPrev: order.length > 0 && pos > 0,
+        hasNext: order.length > 0 && pos < order.length - 1
     };
 }
 
-// Payload for the slide the *next* advance will project — i.e. the verse at
-// navPosition + 1 in the navigation order. Returns null at the end of the song
-// (nothing queued) or when no song is loaded. Blanking the live screen doesn't
-// change what's queued, so isBlank is ignored here.
+function openSongPlace() {
+    return state.currentSong
+        ? { song: state.currentSong, order: state.navigationOrder, pos: state.navPosition } : null;
+}
+
+// The song on screen and where it is: the open one, or a pinned one that
+// another has been opened in front of. Null while scripture or a message is up.
+function songOnScreen() {
+    if (!state.liveSlide) return openSongPlace();
+    return state.liveSlide.kind === 'song' ? state.liveSlide : null;
+}
+
+function buildProjectorPayload() {
+    const place = openSongPlace();
+    if (!place) return null;
+    const payload = songSlidePayload(place);
+    return state.isBlank ? { ...payload, text: '', isBlank: true } : payload;
+}
+
+// Payload for the slide the *next* advance will project. Returns null at the
+// end of the song (nothing queued) or when there is no song to advance.
+// Blanking the live screen doesn't change what's queued, so isBlank is ignored.
 function buildNextPreviewPayload() {
-    if (!state.currentSong) return null;
-    const nextNavPos = state.navPosition + 1;
-    if (nextNavPos >= state.navigationOrder.length) return null;
-    const idx = state.navigationOrder[nextNavPos];
-    const verse = state.currentSong.verses[idx];
-    if (!verse) return null;
-    return {
-        text: verse.text || '',
-        label: verse.label || '',
-        isBlank: false,
-        title: state.currentSong.title,
-        author: state.currentSong.author,
-        musical_key: state.currentSong.musical_key,
-        songId: state.currentSong.id,
-        songNumber: state.currentSong.song_number || null,
-        verses: state.currentSong.verses.map(v => v.text),
-        hasPrev: true,
-        hasNext: nextNavPos < state.navigationOrder.length - 1
-    };
+    const place = openSongWaiting() ? songOnScreen() : (songOnScreen() || openSongPlace());
+    if (!place || place.pos + 1 >= place.order.length) return null;
+    return songSlidePayload({ ...place, pos: place.pos + 1 });
 }
 
 const BLANK_PREVIEW_MSG = { type: 'update-lyrics', text: '', label: '', isBlank: true,
@@ -67,7 +67,7 @@ function updateNextPreview() {
     if (!frame || !frame.contentWindow) return;
     const payload = buildNextPreviewPayload();
     if (!payload) {
-        const atEnd = !!state.currentSong;
+        const atEnd = openSongWaiting() ? !!songOnScreen() : !!state.currentSong;
         empty.textContent = atEnd ? 'End of song' : '';
         empty.classList.toggle('visible', atEnd);
         frame.contentWindow.postMessage(BLANK_PREVIEW_MSG, '*');
@@ -86,7 +86,8 @@ function updatePreview(_text) {
     if (!previewsEnabled()) return;   // previews are off — don't feed them
     const frame = elements.previewFrame;
     if (frame && frame.contentWindow) {
-        const payload = buildProjectorPayload();
+        // "On screen now" is what is on screen, not a song waiting its turn.
+        const payload = openSongWaiting() ? liveSlidePayload() : buildProjectorPayload();
         frame.contentWindow.postMessage(
             payload ? { type: 'update-lyrics', ...payload } : BLANK_PREVIEW_MSG, '*');
     }
@@ -96,7 +97,14 @@ function updatePreview(_text) {
 // The song's current verse goes on screen, replacing whatever Bible verse or
 // message paragraph was live.
 async function sendToProjector() {
+    // Something else was up, so this is the operator putting the open song in
+    // its place: a pin has done its work.
+    if (state.liveSlide) setPinned(false);
     state.liveSlide = null;
+    if (state.songWaiting) {
+        state.songWaiting = false;
+        renderSongDisplay();
+    }
     updatePreview();
     await postToProjector(buildProjectorPayload());
 }
@@ -111,6 +119,9 @@ async function sendToProjector() {
 // verses; `keepBlank` is for stepping on with the arrow keys, which, as with
 // a song's verses, leaves a blank screen blank.
 function sendSlideToProjector(kind, payload, previewFrame, { keepBlank = false } = {}) {
+    // Scrolling or stepping what is pinned keeps the pin; putting another kind
+    // of thing on screen in its place ends it.
+    if (state.pinned && state.liveSlide?.kind !== kind) setPinned(false);
     state.liveSlide = { kind, payload, previewFrame };
     // The Blank button must agree with the screen, or the next Space would
     // seem to do nothing.
@@ -121,14 +132,21 @@ function sendSlideToProjector(kind, payload, previewFrame, { keepBlank = false }
     postLiveSlide();
 }
 
+function liveSlidePayload() {
+    const { payload } = state.liveSlide;
+    return state.isBlank ? { ...payload, text: '', isBlank: true } : payload;
+}
+
 function postLiveSlide() {
-    const { payload, previewFrame } = state.liveSlide;
-    const shown = state.isBlank ? { ...payload, text: '', isBlank: true } : payload;
+    const { previewFrame } = state.liveSlide;
+    const shown = liveSlidePayload();
+    renderPinNotice();
+    if (openSongWaiting()) updatePreview();
     if (previewsEnabled() && previewFrame && previewFrame.contentWindow) {
         previewFrame.contentWindow.postMessage({ type: 'update-lyrics', ...shown }, '*');
         // In the song view's pane (a collection's Bible entry), the Next pane
         // would still show the song's next verse.
-        if (previewFrame === elements.previewFrame) clearNextPreview();
+        if (previewFrame === elements.previewFrame && !openSongWaiting()) clearNextPreview();
     }
     postToProjector(shown);
 }
@@ -156,6 +174,86 @@ async function postToProjector(payload) {
     if (!window.__TAURI__ && window.projectorWindow) {
         window.projectorWindow.postMessage({ type: 'update-lyrics', ...payload }, '*');
     }
+}
+
+
+// ----- Pin: keep what is on screen while other songs are opened -----
+//
+// Opening a song from the library normally puts it on screen at once. While
+// the screen is pinned it opens in this window only: the pinned song (or
+// scripture, or message) stays up, and the arrows, the digits and the remote
+// go on stepping it. Choosing a verse of the new song puts that song on screen
+// and ends the pin, as does projecting anything else on purpose (an item of
+// the order of service, scripture, the remote's Project).
+
+// True while the open song is not the one on screen because it was opened
+// behind a pin.
+function openSongWaiting() {
+    return state.songWaiting && !!state.liveSlide && !!state.currentSong;
+}
+
+function setPinned(on) {
+    state.pinned = on;
+    elements.pinBtn.classList.toggle('active', on);
+    elements.pinBtn.setAttribute('aria-pressed', String(on));
+    renderPinNotice();
+}
+
+// Unpinning changes nothing on screen: it only lets the next song opened go up.
+function togglePin() {
+    if (!state.pinned && !state.liveSlide && !state.currentSong) {
+        updateStatus('Nothing on screen to pin');
+        return;
+    }
+    setPinned(!state.pinned);
+}
+
+// Keep the open song on screen in its own right, so another can be opened.
+function holdOpenSong() {
+    if (state.liveSlide || !state.currentSong) return;
+    const place = openSongPlace();
+    state.liveSlide = { kind: 'song', ...place, payload: songSlidePayload(place), previewFrame: null };
+}
+
+// Open a song without changing what is on screen. If it is the very song on
+// screen, it is opened at the place it has reached.
+function openSongBehindPin(song) {
+    const shown = songOnScreen();
+    const same = shown?.song.id === song.id;
+    const before = same ? JSON.stringify(songSlidePayload(shown)) : null;
+    if (same) state.liveSlide = null;
+    else holdOpenSong();
+    state.songWaiting = !same;
+    state.currentSong = song;
+    buildNavigationOrder();
+    state.navPosition = same ? Math.max(0, Math.min(shown.pos, state.navigationOrder.length - 1)) : 0;
+    state.currentVerseIndex = state.navigationOrder[state.navPosition] ?? 0;
+    renderSongDisplay();
+    // Its words may have been edited since they went up.
+    if (same && JSON.stringify(songSlidePayload(openSongPlace())) !== before) sendToProjector();
+}
+
+// Go to a place in the song on screen, when that is not the open one. False
+// when it is (or no song is on screen).
+function goToLiveSongPosition(pos) {
+    const live = state.liveSlide;
+    if (live?.kind !== 'song') return false;
+    if (Number.isInteger(pos) && pos >= 0 && pos < live.order.length && pos !== live.pos) {
+        live.pos = pos;
+        live.payload = songSlidePayload(live);
+        postLiveSlide();
+    }
+    return true;
+}
+
+// Above the open song: that it is not what the room is looking at, and what is.
+function renderPinNotice() {
+    const waiting = openSongWaiting();
+    elements.pinNotice.hidden = !waiting;
+    if (!waiting) return;
+    const { title, label } = state.liveSlide.payload;
+    const what = state.liveSlide.kind === 'song' ? [title, label].filter(Boolean).join(' · ') : title;
+    elements.pinNoticeText.textContent = `${state.pinned ? 'Pinned on screen' : 'Still on screen'}: ${what || ''}`;
 }
 
 
@@ -385,6 +483,7 @@ function renderAlertRecents() {
 function stepLive(direction, { screen = false, repeat = false } = {}) {
     if (stepLiveMessage(direction, { screen, repeat })) return;
     if (stepLiveBible(direction)) return;
+    if (goToLiveSongPosition((state.liveSlide?.pos ?? 0) + direction)) return;
     navigateVerse(direction);
 }
 
@@ -396,6 +495,10 @@ function stepLive(direction, { screen = false, repeat = false } = {}) {
 function jumpLive(index) {
     if (state.liveSlide?.kind === 'message') return;
     if (goToLiveBibleVerse(index + 1)) return;
+    if (state.liveSlide?.kind === 'song') {
+        goToLiveSongPosition(state.liveSlide.order.indexOf(index));
+        return;
+    }
     jumpToVerse(index);
 }
 

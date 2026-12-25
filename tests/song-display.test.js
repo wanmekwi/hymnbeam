@@ -19,7 +19,7 @@ test('choosing a song shows its number, title, author and verses', async () => {
     assert.equal(app.$('#displayTitle').textContent, '#12  Amazing Grace');
     assert.equal(app.$('#displayAuthor').textContent, 'John Newton');
     assert.equal(app.$('#displaySource').textContent, 'Source: BCF Library');
-    assert.deepEqual(app.$$('.verse-card-label').map(e => e.textContent), ['Verse 1', 'Chorus', 'Verse 2', 'Verse 3']);
+    assert.deepEqual(app.$$('.verse-card-label').map(e => e.textContent), ['Verse 1', 'Chorus', 'Verse 2', 'Chorus', 'Verse 3', 'Chorus']);
     assert.equal(app.$('.song-item.active').dataset.id, '1');
 
     await app.openSong(holyHolyHoly.id);
@@ -46,6 +46,18 @@ test('clicking a verse card projects that verse', async () => {
     assert.equal(app.onScreen().label, 'Verse 3');
     await app.press('ArrowRight');
     assert.equal(app.onScreen().label, 'Chorus', 'and the arrows carry on from it');
+});
+
+test('each repeat of the chorus is a card of its own', async () => {
+    app = await bootApp({ songs });
+    await app.openSong(amazingGrace.id);
+    await app.openProjector();
+    await app.click(app.$$('.verse-card')[3]);          // the chorus after verse 2
+    assert.equal(app.onScreen().label, 'Chorus');
+    const active = app.$$('.verse-card').map(c => c.classList.contains('active'));
+    assert.deepEqual(active, [false, false, false, true, false, false], 'only the one that was chosen');
+    await app.press('ArrowRight');
+    assert.equal(app.onScreen().label, 'Verse 3', 'not back to verse 2');
 });
 
 test('the flow strip shows the sung order and jumps to any point in it', async () => {

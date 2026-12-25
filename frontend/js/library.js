@@ -219,11 +219,22 @@ function searchSongs(query) {
 }
 
 
-async function loadSong(songId) {
+// Open a song and put it on screen. Two callers want less than that:
+//   - `browse`: opened from the library list. If the screen is pinned, the
+//     song opens in this window only (see openSongBehindPin in live.js);
+//   - `reload`: the open song, read again after a change to it. It must not
+//     go on screen if it was not there already.
+async function loadSong(songId, { browse = false, reload = false } = {}) {
     try {
         const response = await fetch(`${API_URL}/songs/${songId}`);
         if (!response.ok) throw new Error('Failed to load song');
-        state.currentSong = await response.json();
+        const song = await response.json();
+        if ((browse && state.pinned) || (reload && (state.pinned || openSongWaiting()))) {
+            openSongBehindPin(song);
+            return true;
+        }
+        setPinned(false);
+        state.currentSong = song;
         state.currentVerseIndex = 0;
         state.navPosition = 0;
         buildNavigationOrder();
@@ -237,13 +248,16 @@ async function loadSong(songId) {
 }
 
 
+// A refrain is sung after every verse too, and hymnals use either word.
+function isChorusLabel(label) {
+    return /chorus|refrain/i.test(label || '');
+}
+
 function buildNavigationOrder() {
     const verses = state.currentSong?.verses || [];
     state.navigationOrder = [];
 
-    const chorusIndex = verses.findIndex(v =>
-        v.label.toLowerCase().includes('chorus')
-    );
+    const chorusIndex = verses.findIndex(v => isChorusLabel(v.label));
 
     if (chorusIndex === -1) {
         state.navigationOrder = verses.map((_, i) => i);
@@ -252,7 +266,7 @@ function buildNavigationOrder() {
 
     for (let i = 0; i < verses.length; i++) {
         const verse = verses[i];
-        const isChorus = verse.label.toLowerCase().includes('chorus');
+        const isChorus = isChorusLabel(verse.label);
 
         state.navigationOrder.push(i);
 
@@ -261,7 +275,7 @@ function buildNavigationOrder() {
         // runs at the end of the song too, so the chorus closes the set.
         if (!isChorus) {
             const nextVerse = verses[i + 1];
-            const nextIsChorus = nextVerse?.label.toLowerCase().includes('chorus');
+            const nextIsChorus = isChorusLabel(nextVerse?.label);
             if (!nextIsChorus) {
                 state.navigationOrder.push(chorusIndex);
             }
@@ -323,7 +337,10 @@ function setContentView(view) {
 }
 
 function renderSongDisplay() {
+    renderPinNotice();
     if (!state.currentSong) {
+        // The pinned song itself is gone (deleted, or the library replaced).
+        if (!state.liveSlide) setPinned(false);
         setContentView('placeholder');
         return;
     }
@@ -355,24 +372,33 @@ function renderSongDisplay() {
     }
 }
 
+// The cards follow the sung order, as the arrows and the flow strip do, so the
+// chorus stands after every verse it is sung after. The same verse can be on
+// several cards: a card is known by its place in the order, not by its verse.
 function renderLyrics() {
     const verses = state.currentSong?.verses || [];
-    elements.lyricsScroll.innerHTML = verses.map((verse, i) => `
-        <div class="verse-card ${i === state.currentVerseIndex ? 'active' : ''}"
-             data-index="${i}">
+    // Gold means "on screen", which a song opened behind a pin is not.
+    const activePos = openSongWaiting() ? -1 : state.navPosition;
+    elements.lyricsScroll.innerHTML = state.navigationOrder.map((i, pos) => {
+        const verse = verses[i];
+        if (!verse) return '';
+        return `
+        <div class="verse-card ${isChorusLabel(verse.label) ? 'chorus' : ''} ${pos === activePos ? 'active' : ''}"
+             data-index="${i}" data-nav-pos="${pos}">
             <div class="verse-card-label">${escapeHtml(verse.label)}</div>
             <div class="verse-card-text">${escapeHtml(verse.text)}</div>
-        </div>
-    `).join('');
+        </div>`;
+    }).join('');
 
     scrollActiveVerseIntoView();
 }
 
-function selectVerse(index) {
-    if (!state.currentSong) return;
-    state.currentVerseIndex = index;
-    const navPos = state.navigationOrder.indexOf(index);
-    if (navPos !== -1) state.navPosition = navPos;
+// Put a place in the open song's sung order on screen.
+function goToNavPosition(pos) {
+    if (!state.currentSong || !Number.isInteger(pos)) return;
+    if (pos < 0 || pos >= state.navigationOrder.length) return;
+    state.navPosition = pos;
+    state.currentVerseIndex = state.navigationOrder[pos];
     renderSongDisplay();
     sendToProjector();
 }
@@ -405,8 +431,8 @@ function renderQuickNav() {
     for (let i = 0; i < navOrder.length; i++) {
         const verseIdx = navOrder[i];
         const verse = verses[verseIdx];
-        const isChorus = verse.label.toLowerCase().includes('chorus');
-        const isActive = i === state.navPosition;
+        const isChorus = isChorusLabel(verse.label);
+        const isActive = i === state.navPosition && !openSongWaiting();
 
         let shortLabel = verse.label;
         if (isChorus) {

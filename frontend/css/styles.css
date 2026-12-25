@@ -236,6 +236,13 @@ body {
     }
 }
 
+/* Narrower still, the name gives way too: its mark is enough. */
+@media (max-width: 1000px) {
+    .logo-text {
+        display: none;
+    }
+}
+
 /* Buttons */
 .btn {
     display: inline-flex;
@@ -563,6 +570,36 @@ body {
     margin-top: 4px;
 }
 
+/* The open song is not the one on screen: it was opened behind a pin. */
+.pin-notice {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 8px 14px;
+    background: var(--accent-glow);
+    border: 1px solid var(--border-focus);
+    border-radius: var(--radius-md);
+    flex-shrink: 0;
+}
+
+.pin-notice[hidden] {
+    display: none;
+}
+
+.pin-notice-text {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 13px;
+    color: var(--accent);
+}
+
+.pin-notice .btn {
+    flex-shrink: 0;
+}
+
 /* Control bar: Verse nav + Actions */
 .song-control-bar {
     display: flex;
@@ -720,6 +757,11 @@ body {
     letter-spacing: 0.08em;
     color: var(--text-muted);
     margin-bottom: 8px;
+}
+
+/* Green, as the chorus is in the flow strip. */
+.verse-card.chorus .verse-card-label {
+    color: #4ade80;
 }
 
 .verse-card.active .verse-card-label {

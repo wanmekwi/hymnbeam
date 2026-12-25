@@ -203,7 +203,7 @@ async function saveSong() {
         closeEditModal();
 
         if (wasEditing && state.currentSong?.id === wasEditing) {
-            await loadSong(wasEditing);
+            await loadSong(wasEditing, { reload: true });
         }
 
         await fetchSongs();
