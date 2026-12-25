@@ -58,6 +58,7 @@ const SHORTCUT_GROUPS = [
             { keys: ['Drag'], action: 'An item of the open collection: move it to another place in the order. Esc puts it back' },
             { keys: ['Space'], action: 'Blank / unblank screen' },
             { keys: ['L'], action: 'Show / hide logo slide' },
+            { keys: ['K'], action: 'Pin / unpin what is on screen, to open other songs without changing it' },
             { keys: ['Esc'], action: 'Close dialog, clear alert, or clear display' },
         ],
     },
@@ -176,6 +177,8 @@ function handleEscape() {
         return;
     }
     if (state.liveSlide?.kind === 'message' && clearMessageMarks()) return;
+    // A pinned song stays on screen, and the arrows still step it.
+    if (state.pinned) holdOpenSong();
     state.currentSong = null;
     state.currentVerseIndex = 0;
     renderSongDisplay();

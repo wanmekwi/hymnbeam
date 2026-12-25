@@ -41,7 +41,11 @@ const state = {
     // On screen in place of the song's verse: a Bible verse or a message
     // paragraph, as {kind, payload, previewFrame}. Null while the song is live.
     // See sendSlideToProjector in live.js.
+    // A pinned song that another has been opened in front of is here too, as
+    // kind 'song' with its own {song, order, pos}.
     liveSlide: null,
+    pinned: false,          // opening a song from the library leaves the screen as it is
+    songWaiting: false,     // the open song was opened behind a pin, and has not been on screen
 };
 
 const DEFAULT_SETTINGS = {
@@ -169,6 +173,10 @@ const elements = {
     alertLiveDot: document.getElementById('alertLiveDot'),
     blankBtn: document.getElementById('blankBtn'),
     logoBtn: document.getElementById('logoBtn'),
+    pinBtn: document.getElementById('pinBtn'),
+    pinNotice: document.getElementById('pinNotice'),
+    pinNoticeText: document.getElementById('pinNoticeText'),
+    pinNoticeShowBtn: document.getElementById('pinNoticeShowBtn'),
     importModal: document.getElementById('importModal'),
     closeModal: document.getElementById('closeModal'),
     dropZone: document.getElementById('dropZone'),

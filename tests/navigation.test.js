@@ -14,6 +14,16 @@ test('the chorus is repeated after every verse, and closes the song', async () =
     assert.deepEqual(app.state('navigationOrder'), [0, 1, 2, 1, 3, 1]);
 });
 
+test('a refrain is repeated after every verse, as a chorus is', async () => {
+    const verses = amazingGrace.verses.map(v => v.label === 'Chorus' ? { ...v, label: 'Refrain' } : v);
+    app = await bootApp({ songs: [{ ...amazingGrace, verses }] });
+    await app.openSong(amazingGrace.id);
+    assert.deepEqual(app.state('navigationOrder'), [0, 1, 2, 1, 3, 1]);
+    assert.deepEqual(app.$$('.verse-card-label').map(e => e.textContent),
+        ['Verse 1', 'Refrain', 'Verse 2', 'Refrain', 'Verse 3', 'Refrain']);
+    assert.deepEqual(app.$$('.nav-flow-btn').map(b => b.textContent), ['V1', 'C', 'V2', 'C', 'V3', 'C']);
+});
+
 test('a song without a chorus runs top to bottom', async () => {
     app = await bootApp({ songs });
     await app.openSong(holyHolyHoly.id);
@@ -54,7 +64,7 @@ test('digit keys jump to a verse, and the arrows carry on from there', async () 
     await app.openSong(amazingGrace.id);
     await app.openProjector();
 
-    await app.press('3');               // third verse card = "Verse 2"
+    await app.press('3');               // third in the song as stored = "Verse 2"
     assert.equal(app.onScreen().text, amazingGrace.verses[2].text);
     await app.press('ArrowRight');
     assert.equal(app.onScreen().label, 'Chorus');

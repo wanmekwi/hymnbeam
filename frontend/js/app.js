@@ -52,22 +52,17 @@ function initEventListeners() {
     // DOM rebuilds in Tauri's WKWebView on macOS.
     elements.songList.addEventListener('click', (e) => {
         const item = e.target.closest('.song-item');
-        if (item) loadSong(parseInt(item.dataset.id));
+        if (item) loadSong(parseInt(item.dataset.id), { browse: true });
     });
 
     elements.lyricsScroll.addEventListener('click', (e) => {
         const card = e.target.closest('.verse-card');
-        if (card) selectVerse(parseInt(card.dataset.index, 10));
+        if (card) goToNavPosition(parseInt(card.dataset.navPos, 10));
     });
 
     elements.quickNav.addEventListener('click', (e) => {
         const btn = e.target.closest('.nav-flow-btn');
-        if (!btn) return;
-        const navPos = parseInt(btn.dataset.navPos);
-        state.navPosition = navPos;
-        state.currentVerseIndex = state.navigationOrder[navPos];
-        renderSongDisplay();
-        sendToProjector();
+        if (btn) goToNavPosition(parseInt(btn.dataset.navPos, 10));
     });
 
     elements.searchInput.addEventListener('input', (e) => {
@@ -180,6 +175,8 @@ function initEventListeners() {
     elements.projectorBtn.addEventListener('click', toggleProjector);
     elements.blankBtn.addEventListener('click', toggleBlank);
     elements.logoBtn.addEventListener('click', toggleLogo);
+    elements.pinBtn.addEventListener('click', togglePin);
+    elements.pinNoticeShowBtn.addEventListener('click', () => goToNavPosition(state.navPosition));
 
     elements.alertBtn.addEventListener('click', (e) => {
         e.stopPropagation();
@@ -353,6 +350,10 @@ function initEventListeners() {
             case 'l':
             case 'L':
                 toggleLogo();
+                break;
+            case 'k':
+            case 'K':
+                togglePin();
                 break;
             case 'a':
                 if (!elements.alertPopover.classList.contains('open')) toggleAlertPopover();

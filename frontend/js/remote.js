@@ -70,14 +70,15 @@ function remoteSlide() {
             next: null,
         };
     }
-    const song = state.currentSong;
-    if (!live && song) {
-        const verse = song.verses[state.currentVerseIndex];
+    const shown = songOnScreen();
+    if (shown) {
+        const { song, order, pos } = shown;
+        const verse = song.verses[order[pos]];
         const following = buildNextPreviewPayload();
         return {
             slide: {
                 kind: 'song', title: song.title || '', label: verse?.label || '', text: verse?.text || '',
-                hasPrev: state.navPosition > 0, hasNext: state.navPosition < state.navigationOrder.length - 1,
+                hasPrev: pos > 0, hasNext: pos < order.length - 1,
             },
             next: following ? { label: following.label, text: following.text } : null,
         };
@@ -111,7 +112,10 @@ function remoteCollection() {
 }
 
 function remoteSnapshot() {
-    const song = state.currentSong;
+    // The song on screen (which, with the screen pinned, need not be the one
+    // open here) or else the open one, behind scripture or a message.
+    const shown = songOnScreen();
+    const song = shown ? shown.song : state.currentSong;
     const notice = remoteState.notice && Date.now() - remoteState.notice.at < REMOTE_NOTICE_MS
         ? remoteState.notice : null;
     return {
@@ -119,7 +123,6 @@ function remoteSnapshot() {
         blank: state.isBlank,
         logo: state.showLogo,
         ...remoteSlide(),
-        // The song that is open, whether or not it is what is on screen.
         song: song ? {
             id: song.id,
             title: song.title,
@@ -127,9 +130,9 @@ function remoteSnapshot() {
             key: song.musical_key ?? null,
             author: song.author ?? null,
             verses: song.verses.map(v => ({ label: v.label, text: v.text })),
-            order: state.navigationOrder,
-            pos: state.navPosition,
-            onScreen: !state.liveSlide,
+            order: shown ? shown.order : state.navigationOrder,
+            pos: shown ? shown.pos : state.navPosition,
+            onScreen: !!shown,
         } : null,
         collection: remoteCollection(),
         // The message library's tab name, if one is installed.
@@ -166,12 +169,7 @@ function remoteLowerLogo() {
 }
 
 function remoteGoToNavPosition(pos) {
-    if (!state.currentSong || !Number.isInteger(pos)) return;
-    if (pos < 0 || pos >= state.navigationOrder.length) return;
-    state.navPosition = pos;
-    state.currentVerseIndex = state.navigationOrder[pos];
-    renderSongDisplay();
-    sendToProjector();
+    if (!goToLiveSongPosition(pos)) goToNavPosition(pos);
 }
 
 // A song, from its first verse or from `verse` (its place among the song's

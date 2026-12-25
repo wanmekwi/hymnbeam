@@ -441,6 +441,7 @@ async function restoreBackup(name) {
         });
         if (!res.ok) throw new Error(`Restore failed (${res.status})`);
         // The whole library may have changed — reset anything pointing at it.
+        setPinned(false);
         state.currentSong = null;
         state.currentVerseIndex = 0;
         renderSongDisplay();
@@ -588,7 +589,7 @@ async function applyBatchSource() {
                 updateStatus(`Source set on ${updated} song${updated !== 1 ? 's' : ''}`);
                 elements.batchSourceInput.value = '';
                 await fetchSongs();
-                if (state.currentSong?.id != null) await loadSong(state.currentSong.id);
+                if (state.currentSong?.id != null) await loadSong(state.currentSong.id, { reload: true });
             } catch (e) {
                 console.error('applyBatchSource:', e);
                 updateStatus('Failed to set source');
