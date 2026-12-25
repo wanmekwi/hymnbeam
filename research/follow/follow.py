@@ -89,7 +89,7 @@ class Track(Song):
         s.b=np.zeros((s.K,NB,len(DUR))); s.b+=(1-s.T['start'])/s.K/NB*s.d0
         first=np.full(s.K,.4/s.K); first[0]+=.6
         s.b[:,0]+=s.T['start']*first[:,None]*s.d0
-        s.b/=s.b.sum()+0.; s.w8=np.zeros((s.K,len(DUR))); s.nil=np.zeros(len(DUR)); s.sungv=set(); s.lastv=None; s.dur={}; s.at=None; s.quiet=0; s.sup=0; s.at=None; s.clock=0
+        s.b/=s.b.sum()+0.; s.w8=np.zeros((s.K,len(DUR))); s.nil=np.zeros(len(DUR)); s.sungv=set(); s.lastv=None; s.dur={}; s.at=None; s.quiet=0; s.sup=0; s.grip=0.; s.at=None; s.clock=0
     def restart(s,keep=.35):
         """music stopped: most likely starts again at the top, else goes on from about here"""
         z=s.d0*0+s.b.sum((0,1))+s.w8.sum(0); z/=z.sum()+0.; first=np.full(s.K,.3/s.K); first[0]+=.7
@@ -166,7 +166,7 @@ class Track(Song):
         T=s.T; s.fit=fit; s.move(dt,turn); h=dedup([x for x in W(text) if x not in FILL or x in s.vocab])[-16:]
         s.sup=0; E=s.ends(h) if len(h)>=2 else np.zeros(s.n); some=len(h)>=2 or fit is not None
         if some:
-            s.sup=E.max()/max(3,len(h))
+            s.sup=float(E.max())/max(3,len(h))
             if fit is not None: E=E+T['fit']*np.clip(fit-T['fitlow'],0,T['fitcap'])
             # places reach a little below 0 so that the delay of hearing can be taken off per verse length
             X=(np.arange(-NB//2,NB)+.5)/NB; L=np.empty((s.K,len(X)))
@@ -184,6 +184,7 @@ class Track(Song):
             g=T['alpha']*min(1,dt)
             s.b*=np.exp(g*(shift(L,T['lag'])-m)); s.w8*=np.exp(g*(np.maximum(wl,0)-m))[:,None]; s.nil=s.nil*np.exp(g*(T['nil']-m))
             z=s.b.sum()+s.w8.sum()+s.nil.sum(); s.b/=z; s.w8/=z; s.nil=s.nil/z
+        f=.8**dt; s.grip=f*s.grip+(1-f)*s.sup      # how well the words of the last 5 s or so fit this song at all
         q=s.b.sum((1,2))+s.w8.sum(1); k=int(q.argmax()); q=q/(q.sum()+s.nil.sum())
         own=s.ends(h)[s.start[k]:s.end[k]+1].max()/max(3,len(h)) if len(h)>=2 else 0
         if fit is not None: own=fit[s.start[k]:s.end[k]+1].max()/T['fitown']*T['supp']

@@ -15,6 +15,7 @@ folder named by `FOLLOW_DATA`: `songs.json` (a library export), `wav/<service>.w
 | `lyricfit.py` | How well do the known lyrics fit the sound itself? Extra evidence for `follow.py`; off unless asked for |
 | `sing.py` | Are people singing? Song slides change only while they are |
 | `bible.py` | Which Bible verse was announced or is being read? |
+| `noise.py` | The score again, 8 times, each run losing a tenth of the passes: how much of a result is luck? |
 | `ref.py`, `score.py` | Reference verse times (with a list of corrections by hand, `FIX`), and the score |
 
 Scores: *on time* = the right slide is up 1.5 s after a verse's first word. *Wrong slide* = a slide chosen that
@@ -29,9 +30,40 @@ is not the one being sung within 3 s either side.
 | `jan` | 18 Jan 2026 | Check only: never tune on it, never read its errors to fix them. Its blind tests are used up |
 | later services | not received | Final score only |
 
-## Results with the app's own engine, 25 Dec 2026
+## Decisions retuned on the app's own words, 25 Dec 2026 (later the same day)
 
-**These replace the scores below as the state of the app.** The research rows (`asr.py`) come from faster-whisper; the app
+Only the decision rules in `drive.py` changed, not the tracker. Tuned on `mar` and `aug` alone. Words only, 1.0 s delay, no order of service; means of 8 runs that each lose a tenth of the passes (`noise.py`),
+range in brackets:
+
+| Service | Model | On time before / now | Wrong slides before | Wrong slides now |
+|---|---|---|---|---|
+| `mar` | base | 23.8 / 23.6 of 33 | 10.9 (9-12) | 5.4 (4-7) |
+| `aug` | base | 26.3 / 26.6 of 48 | 19.0 (17-22) | 7.8 (5-11) |
+| `mar` | tiny | 19.8 / 21.4 of 33 | 6.8 (4-8) | 5.3 (3-7) |
+| `aug` | tiny | 23.1 / 20.9 of 48 | 15.3 (10-20) | 10.3 (7-15) |
+
+* `doubt`, `cap`: the worse the words of the last 5 s or so fit the song (`Track.grip`), the surer a turn must be, up to `cap`.
+* `jump=.9` (was .6): a turn to a slide that does not usually come next must be all but certain.
+* `plus=1` (was .5): more evidence to leave a song for another.
+* `lead=.9` (was .6): look a little further ahead, which wins back some of the time the caution costs.
+
+The price: `aug` with tiny loses two verses, and with faster-whisper's words four. With the sound (`--fit`) the old values stay (`PFIT`).
+
+**Held-out service.** `jan` was scored once afterwards, everything frozen (it had been scored before with the older rules):
+
+| `jan`, 25 verses | On time before / now | Wrong slides before / now | Mean of 8 runs, wrong before / now |
+|---|---|---|---|
+| base | 15 / 15 | 11 / 4 | 11.1 / 4.5 |
+| base, with the order of service | 16 / 17 | 7 / 4 | |
+| tiny | 10 / 10 | 6 / 7 | 7.5 / 6.3 |
+| tiny, with the order of service | 15 / 16 | 9 / 6 | |
+
+All three services, base, single runs: 65 of 106 on time and 18 wrong (was 63 and 43); with the order of service 69 and 18
+(was 69 and 38). That is what the lyric fit gave with the old rules, at no cost in computing. The two have not been combined.
+
+## Results with the app's own engine, before that retuning, 25 Dec 2026
+
+**These replace the faster-whisper scores below.** The research rows (`asr.py`) come from faster-whisper; the app
 hears through whisper.cpp with a different build of `base.en`, and words the same sound differently. Same follower, same
 corrected reference, rows from `../engine` (`bench`), words only, 1.0 s delay, no order of service:
 

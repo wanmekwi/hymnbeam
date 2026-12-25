@@ -50,6 +50,9 @@ pub struct Settings {
     pub soon: f64,
     pub plan: f64,
     pub done: f64,
+    // The less was understood of late, the surer a turn must be, up to `cap`.
+    pub doubt: f64,
+    pub cap: f64,
     // drive.py, run(): seconds from hearing to the slide being up
     pub lat: f64,
     // follow.py, T0
@@ -76,10 +79,10 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Settings {
-            fade: 0.9, ffade: 0.75, bagw: 0.08, on: 5.0, ratio: 1.5, beat: 1.3, plus: 0.5, first: 2, next: 2,
-            need: 0.42, vague: 0.42, over: 0.7, words: 2, jump: 0.6, back: 0.7, settle: 6.0, mute: 8.0,
-            lead: 0.6, hold: 30.0, replay: 14, linger: 10.0, fast: 14, rest: 10.0, memo: 30.0, soon: 1.6,
-            plan: 1.3, done: 1.3, lat: 1.0,
+            fade: 0.9, ffade: 0.75, bagw: 0.08, on: 5.0, ratio: 1.5, beat: 1.3, plus: 1.0, first: 2, next: 2,
+            need: 0.42, vague: 0.42, over: 0.7, words: 2, jump: 0.9, back: 0.7, settle: 6.0, mute: 8.0,
+            lead: 0.9, hold: 30.0, replay: 14, linger: 10.0, fast: 14, rest: 10.0, memo: 30.0, soon: 1.6,
+            plan: 1.3, done: 1.3, doubt: 0.85, cap: 0.6, lat: 1.0,
             dmean: 27.0, dsig: 0.25, alpha: 0.6, sig: 0.07, lag: 1.2, wait: 0.08, leak: 0.004, jit: 0.6,
             learn: 0.5, junk: 0.4, skip: 0.3, start: 0.8, jw: 0.3, top: 0.4, supp: 0.45, mix: 0.07,
             sing: SingSettings::default(),
@@ -484,6 +487,8 @@ struct Track {
     // Words of slide `on` still to come after the last one heard, if heard well.
     on: usize,
     left: usize,
+    // How well the words of the last 5 s or so fit this song at all.
+    grip: f64,
 }
 
 impl Track {
@@ -510,7 +515,7 @@ impl Track {
             b: vec![(1.0 - s.start) / slides as f64 / NB as f64; slides * NB * ND],
             w8: vec![0.0; slides * ND],
             lyrics, s, dur, ln_dur, d0, kern, sg,
-            lastv: None, lengths: HashMap::new(), at: None, quiet: 0.0, clock: 0.0, on: 0, left: 0,
+            lastv: None, lengths: HashMap::new(), at: None, quiet: 0.0, clock: 0.0, on: 0, left: 0, grip: 0.0,
         };
         for row in track.b.chunks_mut(ND) {
             row.iter_mut().zip(&track.d0).for_each(|(b, d)| *b *= d);
@@ -690,6 +695,9 @@ impl Track {
         if h.len() >= 2 {
             self.weigh(&e, dt);
         }
+        let fits = e.iter().copied().reduce(f64::max).unwrap_or(0.0) / h.len().max(3) as f64;
+        let keep = 0.8f64.powf(dt);
+        self.grip = keep * self.grip + (1.0 - keep) * fits;
         let q = self.slides();
         let k = largest(&q);
         let own = e.get(self.lyrics.start[k]..=self.lyrics.end[k]).map(|e| (e, e.iter().fold(f64::MIN, |a, &b| a.max(b))));
@@ -1072,6 +1080,8 @@ impl Decider {
             if cur.on == up && up != k && cur.left >= s.words {
                 need = 2.0; // words well before the end of this slide were just heard
             }
+            // Words that fit this song badly make a turn mostly a guess: hold still.
+            need = need.max(s.cap.min(s.doubt - cur.grip));
         }
         if Some(new) == self.before && t - self.turned < s.settle {
             need = need.max(s.back); // no flapping

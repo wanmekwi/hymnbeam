@@ -35,10 +35,12 @@ def twin(a,b):
 def plain(i):
     """share of a song's words that other library songs use too: breaks ties between a song and its bilingual copy"""
     w=[x for x in G[i] if isinstance(x,str)]; return sum(df[x]>=5 for x in w)/max(1,len(w))
-P0=dict(fade=.9,ffade=.75,bagw=.08,on=5.,ratio=1.5,beat=1.3,plus=.5,first=2,next=2,need=.42,vague=.42,over=.7,words=2,jump=.6,back=.7,settle=6,mute=8,lead=.6,hold=30,replay=14,
+P0=dict(fade=.9,ffade=.75,bagw=.08,on=5.,ratio=1.5,beat=1.3,plus=1.,first=2,next=2,need=.42,vague=.42,over=.7,words=2,jump=.9,back=.7,settle=6,mute=8,lead=.9,hold=30,replay=14,
+        doubt=.85,cap=.6,                                      # the less was understood of late, the surer a turn must be
         linger=10,fast=14,rest=10,memo=30,soon=1.6,plan=1.3,done=1.3,
         guess=.5,sure=.9,heard=11.,look=.8,room=10,side=3)     # this line only with the sound (fit)
 TFIT=dict(end=.3,nil=1.5)                                      # changes to follow.T0 with the sound
+PFIT=dict(plus=.5,lead=.6)                                     # and to P0: with the sound these stay as they were measured
 class Spotter:
     """Which song? Word overlap picks a few candidates; lining the heard words up with each one's lyrics decides.
     Two memories: a slow one to be sure of a song, a fast one to notice that a new song has begun"""
@@ -93,7 +95,7 @@ class Spotter:
 def run(rows,lat=1.0,verbose=0,P={},T={},plan=(),fit=None):
     """plan: songs of the order of service, if known (places in the library). d['sing'], if there, gates every change.
     fit: lyricfit.Fit, known lyrics scored against the sound of the last seconds"""
-    P={**P0,**P}; T={**(TFIT if fit else {}),**T}; sp=Spotter(P,plan); cur=None;told=None;shown=None;before=None;turned=0;log=[];last=None
+    P={**P0,**(PFIT if fit else {}),**P}; T={**(TFIT if fit else {}),**T}; sp=Spotter(P,plan); cur=None;told=None;shown=None;before=None;turned=0;log=[];last=None
     hist=collections.deque(maxlen=P['replay']);loud=0;still=0;mute=0;turn=None;seen=set();pace=collections.deque(maxlen=8);off=P['rest'];on=0
     for d in rows:
         t=d['t']
@@ -133,6 +135,7 @@ def run(rows,lat=1.0,verbose=0,P={},T={},plan=(),fit=None):
             o=cur.order()[shown[1],k]; need=P['need'] if o>.65 else P['vague'] if o>=.3 else P['jump']
             if max(cur.verses) in seen and k not in cur.ch: need=max(need,P['over'])   # all verses sung: it may just end
             if cur.on==shown[1]!=k and cur.left>=P['words']: need=2.    # words well before the end of this slide were just heard
+            if need<2: need=max(need,min(P['cap'],P['doubt']-cur.grip))   # words that fit this song badly: a turn is mostly a guess, so hold still
         if new==before and t-turned<P['settle']: need=max(need,P['back'])      # no flapping
         if fit and shown and shown[0]==cur.i and need<2:       # with the sound one rule does: expected turns are easy, others hard
             need=P['need'] if o>=.3 else P['sure']
