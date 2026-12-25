@@ -15,6 +15,7 @@ folder named by `FOLLOW_DATA`: `songs.json` (a library export), `wav/<service>.w
 | `lyricfit.py` | How well do the known lyrics fit the sound itself? Extra evidence for `follow.py`; off unless asked for |
 | `sing.py` | Are people singing? Song slides change only while they are |
 | `bible.py` | Which Bible verse was announced or is being read? |
+| `quotes/` | Which paragraph of the imported message library is being read? Prototype, see its README |
 | `noise.py` | The score again, 8 times, each run losing a tenth of the passes: how much of a result is luck? |
 | `ref.py`, `score.py` | Reference verse times (with a list of corrections by hand, `FIX`), and the score |
 
