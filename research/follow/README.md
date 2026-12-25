@@ -30,6 +30,27 @@ is not the one being sung within 3 s either side.
 | `jan` | 18 Jan 2026 | Check only: never tune on it, never read its errors to fix them. Its blind tests are used up |
 | later services | not received | Final score only |
 
+## Whole services, 25 Dec 2026
+
+**These replace the `mar` and `aug` scores below**, which covered only the songs then in `SEG`. A check of the sound that never saw
+the follower's output found five more library songs (`mar` 822, 886, 615; `aug` 315, 96), one more slide pair at the end of 738, one
+chorus before 520, and that five of eight song ends were wrong; `ref.py` now has them. Rows cover both services almost whole, talk
+included (`mar` lacks its first 9 minutes and about 12 more, without songs). App's engine, words only, 1.0 s delay, single runs, on time and wrong slides:
+
+| | Old rules | New rules | Old, order of service | New, order of service |
+|---|---|---|---|---|
+| base `mar` (54) | 33, 21 | 32, 15 | 37, 22 | 37, 15 |
+| base `aug` (59) | 30, 24 | 32, 12 | 32, 25 | 32, 12 |
+| tiny `mar` (54) | 29, 16 | 31, 14 | 35, 16 | 34, 15 |
+| tiny `aug` (59) | 26, 23 | 24, 18 | 31, 18 | 28, 14 |
+| **base, only the five new songs (28)** | 14, 10 | 14, 9 | | |
+| **tiny, only the five new songs (28)** | 13, 10 | 11, 10 | | |
+
+Nothing had been tuned on the five new songs, and there the retuned rules gain next to nothing. `jan`, also never tuned on, did
+gain (11 to 4, songs only). So take the improvement on the tuned songs as partly fitted to them. No slide changed during preaching;
+outside songs most wrong slides come as a song is announced or just after it has ended. A new song also shows two weak spots: turning
+6 to 9 s early (615), and finding one-slide songs late (886, 315). `jan`'s song ends have not been rechecked.
+
 ## Decisions retuned on the app's own words, 25 Dec 2026 (later the same day)
 
 Only the decision rules in `drive.py` changed, not the tracker. Tuned on `mar` and `aug` alone. Words only, 1.0 s delay, no order of service; means of 8 runs that each lose a tenth of the passes (`noise.py`),

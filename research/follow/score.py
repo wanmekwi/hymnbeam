@@ -3,9 +3,9 @@ from ref import *; from drive import *
 fam=lambda a,b:songs[a]['title'][:9].lower()==songs[b]['title'][:9].lower()
 # which hymn is sung when: read by me from the big-model transcript
 # mar: 15 Mar 2026. Tuned on. Times in seconds.
-SEG={'mar':[(1030,1189,'I saw the light'),(1400,1662,'We are more than conquerors'),(1662,1862.5,'We are heirs'),(1862.5,2136,'One of them'),(2136,2262,'Jesus set me free')],
+SEG={'mar':[(562,763,822),(1030,1189,'I saw the light'),(1400,1662,'We are more than conquerors'),(1662,1862.5,'We are heirs'),(1862.5,2136,'One of them'),(2136,2262,'Jesus set me free'),(2490,2572.5,886),(7376,7672,615)],
  # aug: 24 Aug 2025. Two songs are in the library twice; the copy without Dutch verses is taken (number = place in library)
- 'aug':[(85,398,'When we all get to heaven'),(404.5,692,1281),(768,947,1336),(985,1295,'Lift him up'),(1574,1681,'He paid the debt')],
+ 'aug':[(85,398,'When we all get to heaven'),(404.5,692,1281),(768,947,1336),(985,1295,'Lift him up'),(1574,1681,'He paid the debt'),(6926,7056,315),(7070,7256,96)],
  # jan: 18 Jan 2026. CHECK ONLY. 1399-1505 is a verse the library does not have
  'jan':[(800,927,'Because he lives'),(1142,1267,'Mine, mine, mine'),(1279,1313,'Mine, mine, mine'),(1506,1610,'Sweet Jesus'),(1634,1894,1055),(1957,2144,1014),(2160,2320,"There's never been a day")]}
 def find(t): return next(i for i,s in enumerate(songs) if s['title'].lower()==t.lower())
