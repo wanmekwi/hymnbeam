@@ -54,6 +54,27 @@ preaching, and 10 more in the last minutes of the services, which have no labels
 Bible verses on the same rows, `aug` and `mar` together: read aloud 77 of 79 with base, 73 of 79 with tiny; false verses
 3 and 4 in 2.8 h; announced verse numbers 21 of 21 with both.
 
+### Lyric fit with the app's own engine
+
+On time, wrong slides; same rows, frozen follower, words and fit by the same model. `jan` was not used to choose anything,
+but had been scored before with other rows, so this is a repeat on held-out data, not a first look.
+
+| Model | Order of service | Setting | `mar` (33) | `aug` (48) | `jan` (25) | All (106) |
+|---|---|---|---|---|---|---|
+| base | no | words only | 24, 12 | 24, 20 | 15, 11 | 63, 43 |
+| base | no | `guess=.5` | 22, 8 | 33, 9 | 14, 8 | 69, 25 |
+| base | no | `guess=.7` | 16, 7 | 23, 6 | 15, 4 | 54, 17 |
+| base | yes | words only | 27, 11 | 26, 20 | 16, 7 | 69, 38 |
+| base | yes | `guess=.5` | 23, 7 | 33, 9 | 15, 2 | 71, 18 |
+| base | yes | `guess=.7` | 17, 5 | 23, 4 | 16, 1 | 56, 10 |
+| tiny | no | words only | 20, 7 | 21, 19 | 10, 6 | 51, 32 |
+| tiny | no | `guess=.5` | 20, 3 | 31, 11 | 10, 6 | 61, 20 |
+| tiny | no | `guess=.7` | 14, 2 | 16, 8 | 10, 5 | 40, 15 |
+
+With base the fit cuts wrong slides on all three services, `jan` included, for about the same number on time; with tiny it
+does nothing for `jan`, where only 3 of 7 songs are found. This reverses the verdict further down, which rests on
+faster-whisper's words. Single runs: no lost-pass means yet for the fit.
+
 ## Results with faster-whisper's words, 24 Dec 2026
 
 Slide up 1.0 s after the decision, corrected reference (`FIX` in `ref.py`), no order of service given.
