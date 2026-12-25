@@ -46,6 +46,9 @@ included (`mar` lacks its first 9 minutes and about 12 more, without songs). App
 | **base, only the five new songs (28)** | 14, 10 | 14, 9 | | |
 | **tiny, only the five new songs (28)** | 13, 10 | 11, 10 | | |
 
+With a tenth of the passes lost (8 runs, base, no order of service) the mean number of wrong slides goes from 18.8 to 14.0 on `mar` and
+from 23.1 to 11.9 on `aug`; on time from 33.1 to 31.6 and from 31.9 to 31.5.
+
 Nothing had been tuned on the five new songs, and there the retuned rules gain next to nothing. `jan`, also never tuned on, did
 gain (11 to 4, songs only). So take the improvement on the tuned songs as partly fitted to them. No slide changed during preaching;
 outside songs most wrong slides come as a song is announced or just after it has ended. A new song also shows two weak spots: turning
