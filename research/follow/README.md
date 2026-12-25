@@ -29,7 +29,32 @@ is not the one being sung within 3 s either side.
 | `jan` | 18 Jan 2026 | Check only: never tune on it, never read its errors to fix them. Its blind tests are used up |
 | later services | not received | Final score only |
 
-## Results, 24 Dec 2026
+## Results with the app's own engine, 25 Dec 2026
+
+**These replace the scores below as the state of the app.** The research rows (`asr.py`) come from faster-whisper; the app
+hears through whisper.cpp with a different build of `base.en`, and words the same sound differently. Same follower, same
+corrected reference, rows from `../engine` (`bench`), words only, 1.0 s delay, no order of service:
+
+| Service | Model | On time | Real slide changes | Right slide, of singing time | Wrong slides | Wrong, 1 pass in 10 lost: mean (range of 8 runs) |
+|---|---|---|---|---|---|---|
+| `mar` | base | 24 of 33 | 21 of 30 | 85% | 12 | 10.9 (9-12) |
+| `aug` | base | 24 of 48 | 22 of 44 | 76% | 20 | 19.0 (17-22) |
+| `jan` | base | 15 of 25 | 5 of 12 | 63% | 11 | 11.1 (8-15) |
+| `mar` | tiny | 20 of 33 | 18 of 30 | 77% | 7 | 6.8 (4-8) |
+| `aug` | tiny | 21 of 48 | 18 of 44 | 62% | 19 | 15.3 (10-20) |
+| `jan` | tiny | 10 of 25 | 5 of 12 | 51% | 6 | 7.5 (4-11) |
+
+The follower was tuned on faster-whisper's words, so part of the gap is tuning to the wrong engine: tune on these rows from
+now on. Single wrong-slide counts are fragile (faster-whisper's 5 on `aug` averages 11 with a tenth of the passes lost);
+quote the mean as well. `jan` was scored for the record, not to choose anything.
+
+Over the whole of `aug` and `mar` with base: 5 slides changed during labelled talk or prayer, none of them in the 1.7 h of
+preaching, and 10 more in the last minutes of the services, which have no labels.
+
+Bible verses on the same rows, `aug` and `mar` together: read aloud 77 of 79 with base, 73 of 79 with tiny; false verses
+3 and 4 in 2.8 h; announced verse numbers 21 of 21 with both.
+
+## Results with faster-whisper's words, 24 Dec 2026
 
 Slide up 1.0 s after the decision, corrected reference (`FIX` in `ref.py`), no order of service given.
 
