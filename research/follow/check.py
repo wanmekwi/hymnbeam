@@ -2,7 +2,7 @@ import sys; sys.path.insert(0,'.')
 from score import *
 import time
 FIT='--fit' in sys.argv                 # also score the known lyrics against the sound (lyricfit.py)
-P={a.split('=')[0]:float(a.split('=')[1]) for a in sys.argv[1:] if '=' in a}      # settings of drive.P0, such as guess=.7
+P={a.split('=')[0]:float(a.split('=')[1]) for a in sys.argv[1:] if '=' in a}      # settings of drive.P0, such as doubt=.5
 if FIT: import lyricfit
 for svc in [a for a in sys.argv[1:] if a!='--fit' and '=' not in a]:
     tr=truth(svc);raw=truth(svc,False);rows=gate(load(svc),svc);plan=[t if isinstance(t,int) else find(t) for _,_,t in SEG[svc]]

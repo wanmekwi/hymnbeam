@@ -38,9 +38,9 @@ def plain(i):
 P0=dict(fade=.9,ffade=.75,bagw=.08,on=5.,ratio=1.5,beat=1.3,plus=1.,first=2,next=2,need=.42,vague=.42,over=.7,words=2,jump=.9,back=.7,settle=6,mute=8,lead=.9,hold=30,replay=14,
         doubt=.85,cap=.6,                                      # the less was understood of late, the surer a turn must be
         linger=10,fast=14,rest=10,memo=30,soon=1.6,plan=1.3,done=1.3,
-        guess=.5,sure=.9,heard=11.,look=.8,room=10,side=3)     # this line only with the sound (fit)
-TFIT=dict(end=.3,nil=1.5)                                      # changes to follow.T0 with the sound
-PFIT=dict(plus=.5,lead=.6)                                     # and to P0: with the sound these stay as they were measured
+        heard=9.,look=.8,room=10,side=3)                       # this line only with the sound (fit)
+TFIT=dict(end=.1,nil=1.5)                                      # changes to follow.T0 with the sound
+PFIT=dict(doubt=0.)                                            # and to P0: words heard badly are no reason to hold still when the sound is there too
 class Spotter:
     """Which song? Word overlap picks a few candidates; lining the heard words up with each one's lyrics decides.
     Two memories: a slow one to be sure of a song, a fast one to notice that a new song has begun"""
@@ -89,7 +89,7 @@ class Spotter:
         if fit:
             ok=ok and s.A.get(a,0)>=P['heard']                 # the sound must agree
             b=max(top,key=lambda i:s.A.get(i,0))               # nothing followed yet: a clear fit may start a song before the words do
-            if cur is None and not ok and s.A.get(b,0)>=P['heard']+4 and s.A[b]>P['heard']/2+max([v for i,v in s.A.items() if i!=b and not twin(i,b)],default=0): a=b; ok=True
+            if cur is None and not ok and s.A.get(b,0)>=P['heard'] and s.A[b]>P['heard']/2+max([v for i,v in s.A.items() if i!=b and not twin(i,b)],default=0): a=b; ok=True
         s.n=s.n+1 if ok and a==s.who else int(ok); s.who=a
         return a if ok and s.n>=(P['first'] if cur is None else P['next']) else None
 def run(rows,lat=1.0,verbose=0,P={},T={},plan=(),fit=None):
@@ -137,9 +137,6 @@ def run(rows,lat=1.0,verbose=0,P={},T={},plan=(),fit=None):
             if cur.on==shown[1]!=k and cur.left>=P['words']: need=2.    # words well before the end of this slide were just heard
             if need<2: need=max(need,min(P['cap'],P['doubt']-cur.grip))   # words that fit this song badly: a turn is mostly a guess, so hold still
         if new==before and t-turned<P['settle']: need=max(need,P['back'])      # no flapping
-        if fit and shown and shown[0]==cur.i and need<2:       # with the sound one rule does: expected turns are easy, others hard
-            need=P['need'] if o>=.3 else P['sure']
-            if not cur.voice(k,shown[1]): need=max(need,P['guess'])      # a turn foreseen, not heard: only when this sure
         if new!=shown and pr[k]>need:
             before,shown,turned=shown,new,t; seen.add(k); log.append((t+lat,cur.i,k,float(pr[k])))
             if verbose: print(f"{int((t+lat)//60)}:{(t+lat)%60:04.1f} p={pr[k]:.2f} {cur.title[:26]:26s} [{cur.lab[k]}] {songs[cur.i]['verses'][k]['text'][:38]!r} << {d['text'][:60]}")

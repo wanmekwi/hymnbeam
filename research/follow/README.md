@@ -71,6 +71,26 @@ Chosen on `mar` and `aug` among some 90 settings, then scored once on `jan`, fro
 Better on both tuned services, worse on the held-out one, so not adopted. Which rule fails on `jan` was not looked into: that would be
 tuning on it. Two services are now too few to choose rules with; try these again when there are more recordings.
 
+### Tried and rejected: the lyric fit on top of the present rules
+
+The fit with a smaller budget (about 5 pieces a pass, 10 at most) and the present decision rules. Settings chosen on `mar` and `aug`, frozen, then scored once
+on `jan`. Fixed beforehand: adopt only if `jan` gets no worse and the five new songs gain verses on time without more wrong slides. On time, wrong slides:
+
+| `jan`, 25 verses, **held out** | Words only | With the fit |
+|---|---|---|
+| base | 15, 4 | **13, 7** |
+| base, with the order of service | 17, 4 | **15, 9** |
+| base, mean wrong of 8 lossy runs | 4.5 | 7.3 |
+| tiny | 10, 7 | 10, 4 |
+| tiny, with the order of service | 16, 6 | 12, 4 |
+| tiny, mean wrong of 8 lossy runs | 6.3 | 4.9 |
+
+On the songs it was tuned on (means of 8) `aug` gained some 9 verses with base and 11 with tiny; `mar` gained none and had 1.4 more wrong slides with base.
+On `jan` base got worse in every way, so the fit is not adopted. With tiny it had fewer wrong slides, but lost four verses when
+given the order of service. The new songs were not scored: the run was stopped at its time limit, and `jan` had already settled it.
+The code here now holds these settings (`--fit`, also in `noise.py`), to try again with more recordings. Without `--fit` nothing changed.
+The older fit tables below were made with the code of commit `408d5f7`.
+
 ## Decisions retuned on the app's own words, 25 Dec 2026 (later the same day)
 
 Only the decision rules in `drive.py` changed, not the tracker. Tuned on `mar` and `aug` alone. Words only, 1.0 s delay, no order of service; means of 8 runs that each lose a tenth of the passes (`noise.py`),
@@ -88,7 +108,7 @@ range in brackets:
 * `plus=1` (was .5): more evidence to leave a song for another.
 * `lead=.9` (was .6): look a little further ahead, which wins back some of the time the caution costs.
 
-The price: `aug` with tiny loses two verses, and with faster-whisper's words four. With the sound (`--fit`) the old values stay (`PFIT`).
+The price: `aug` with tiny loses two verses, and with faster-whisper's words four. With the sound (`--fit`) only `doubt` differs (`PFIT`).
 
 **Held-out service.** `jan` was scored once afterwards, everything frozen (it had been scored before with the older rules):
 
@@ -100,7 +120,7 @@ The price: `aug` with tiny loses two verses, and with faster-whisper's words fou
 | tiny, with the order of service | 15 / 16 | 9 / 6 | |
 
 All three services, base, single runs: 65 of 106 on time and 18 wrong (was 63 and 43); with the order of service 69 and 18
-(was 69 and 38). That is what the lyric fit gave with the old rules, at no cost in computing. The two have not been combined.
+(was 69 and 38). That is what the lyric fit gave with the old rules, at no cost in computing. Combined, they failed on `jan` (see above).
 
 ## Results with the app's own engine, before that retuning, 25 Dec 2026
 

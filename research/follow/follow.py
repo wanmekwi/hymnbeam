@@ -199,10 +199,6 @@ class Track(Song):
                 if DUR[0]<d<DUR[-1]: s.dur.setdefault(s.at[0],[]).append(d)
             if q[k]>.5: s.at=(k,s.clock,s.at is not None)
         return s.sup
-    def voice(s,k,than):
-        """does the sound itself speak for slide k, more than for slide `than`?"""
-        if s.fit is None: return False
-        a,b=[s.fit[s.start[x]:s.end[x]+1].max() for x in (k,than)]; return a>=s.T['fitown'] and a-b>=3
     def odds(s): q=s.slide(); return q/(q.sum()+s.nil.sum())
     def slide(s): return s.b.sum((1,2))+s.w8.sum(1)
     def expect(s):

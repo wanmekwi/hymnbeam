@@ -21,9 +21,10 @@ def pieces(i):
     L=lines(i)                                   # a one-line slide is sung over and over
     o=[('line',k,j,' '.join(ls[j:j+2]) if len(ls)>1 else ls[0]+' '+ls[0]) for k,ls in enumerate(L) for j in range(len(ls))]
     return o+[('cross',a,b,L[a][-1]+' '+L[b][0]) for a in range(len(L)) for b in range(len(L)) if a!=b]
+PLACES=dict(mar=(1030,2262),aug=(85,1681))       # keep: stored scores depend on which songs the baseline comes from
 def others(svc,seg,n=4):
     """unrelated singing, for the baseline: a few places in each song of another service. seg: score.SEG"""
-    R=random.Random(5); o='aug' if svc!='aug' else 'mar'
+    R=random.Random(5); o='aug' if svc!='aug' else 'mar'; a,b=PLACES[o]; seg={o:[x for x in seg[o] if x[1]>a and x[0]<b]}
     return [(f'{WAV}{o}.wav',round(R.uniform(a+20,b-10),1)) for a,b,_ in seg[o] for _ in range(n)]
 class Ear:
     """token scores of texts against windows of one service, worked out once and kept on disk"""
@@ -50,6 +51,7 @@ class Ear:
         if n:
             for x,y in zip(n,s.ask(f'{WAV}{s.svc}.wav',t,n)): d[x]=y
         s.new+=len(b)+len(n)
+        if s.new>4000: pickle.dump((s.len,s.base,s.rows),open(s.file+'~','wb')); os.replace(s.file+'~',s.file); s.new=0
         return {x:d[x]-s.base[x] for x in texts}
     def fill(s,part=48):
         """score everything noted while later was set; returns how many were missing"""
@@ -68,7 +70,7 @@ class Fit:
     """what the follower asks of the ear, within a budget. likely: pieces that go to the best guesses each pass;
     turn: pieces that go round the rest; when nothing fitted last time, more go round (up to most)"""
     clip=3.; lost=10.
-    def __init__(s,ear,likely=6,turn=2,most=15): s.ear=ear; s.likely,s.turn,s.most=likely,turn,most; s.spent=[]; s.used=set(); s.best=99; s.round=collections.Counter()
+    def __init__(s,ear,likely=3,turn=1,most=6): s.ear=ear; s.likely,s.turn,s.most=likely,turn,most; s.spent=[]; s.used=set(); s.best=99; s.round=collections.Counter()
     def begin(s,t): s.t=t; s.spent.append(0)
     def score(s,texts):
         """cumulative fit after each token. A text never used before costs double: its baseline (one window live)"""
