@@ -372,23 +372,40 @@ function renderSongDisplay() {
     }
 }
 
-// The cards follow the sung order, as the arrows and the flow strip do, so the
-// chorus stands after every verse it is sung after. The same verse can be on
-// several cards: a card is known by its place in the order, not by its verse.
+// The cards follow the sung order, as the arrows and the flow strip do. The
+// verses are what the operator reads for, so they keep the room: the chorus
+// has a card of its own once, where it is first sung, and each time it comes
+// round again it is a slim strip at the foot of the verse it follows. Card or
+// strip, each is one place in the order (data-nav-pos).
 function renderLyrics() {
     const verses = state.currentSong?.verses || [];
+    const order = state.navigationOrder;
     // Gold means "on screen", which a song opened behind a pin is not.
     const activePos = openSongWaiting() ? -1 : state.navPosition;
-    elements.lyricsScroll.innerHTML = state.navigationOrder.map((i, pos) => {
+    const isRepeat = (pos) => pos > 0 && isChorusLabel(verses[order[pos]]?.label)
+        && order.indexOf(order[pos]) < pos;
+    let html = '';
+    for (let pos = 0; pos < order.length; pos++) {
+        const i = order[pos];
         const verse = verses[i];
-        if (!verse) return '';
-        return `
-        <div class="verse-card ${isChorusLabel(verse.label) ? 'chorus' : ''} ${pos === activePos ? 'active' : ''}"
+        if (!verse || isRepeat(pos)) continue;
+        const chorus = isChorusLabel(verse.label);
+        const after = isRepeat(pos + 1) ? verses[order[pos + 1]] : null;
+        // The chorus's own card shows its words while a repeat of it is up.
+        const echo = chorus && activePos !== pos && isRepeat(activePos) && order[activePos] === i;
+        html += `
+        <div class="verse-card ${chorus ? 'chorus' : ''} ${after ? 'has-repeat' : ''} ${pos === activePos ? 'active' : ''} ${echo ? 'echo' : ''}"
              data-index="${i}" data-nav-pos="${pos}">
             <div class="verse-card-label">${escapeHtml(verse.label)}</div>
             <div class="verse-card-text">${escapeHtml(verse.text)}</div>
+            ${after ? `<div class="chorus-repeat ${pos + 1 === activePos ? 'active' : ''}" data-nav-pos="${pos + 1}"
+                 title="${escapeHtml(after.label)}: sung again after this verse">
+                <span class="chorus-repeat-label">\u21bb ${escapeHtml(after.label)}</span>
+                <span class="chorus-repeat-line">${escapeHtml(String(after.text || '').split('\n')[0])}</span>
+            </div>` : ''}
         </div>`;
-    }).join('');
+    }
+    elements.lyricsScroll.innerHTML = html;
 
     scrollActiveVerseIntoView();
 }
@@ -404,7 +421,7 @@ function goToNavPosition(pos) {
 }
 
 function scrollActiveVerseIntoView() {
-    const active = elements.lyricsScroll.querySelector('.verse-card.active');
+    const active = elements.lyricsScroll.querySelector('.chorus-repeat.active, .verse-card.active');
     if (!active) return;
     // Use the scroll container's geometry — `scrollIntoView` would jump the
     // whole window, which feels jarring inside a panel.

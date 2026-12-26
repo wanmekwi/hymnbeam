@@ -56,7 +56,7 @@ function initEventListeners() {
     });
 
     elements.lyricsScroll.addEventListener('click', (e) => {
-        const card = e.target.closest('.verse-card');
+        const card = e.target.closest('.chorus-repeat, .verse-card');
         if (card) goToNavPosition(parseInt(card.dataset.navPos, 10));
     });
 
