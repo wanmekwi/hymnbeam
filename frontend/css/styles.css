@@ -759,9 +759,85 @@ body {
     margin-bottom: 8px;
 }
 
-/* Green, as the chorus is in the flow strip. */
+/* Green, as the chorus is in the flow strip. The verses lead: the chorus's
+   card is quieter, and its repeats are strips at the foot of their verses. */
 .verse-card.chorus .verse-card-label {
     color: #4ade80;
+}
+
+.verse-card.chorus:not(.active) {
+    background: transparent;
+    border-color: rgba(74, 222, 128, 0.18);
+}
+
+.verse-card.chorus:not(.active):hover {
+    background: rgba(74, 222, 128, 0.06);
+}
+
+.verse-card.chorus .verse-card-text {
+    font-size: 13px;
+    color: var(--text-secondary);
+}
+
+/* A repeat of it is on screen: these are the words being sung. */
+.verse-card.chorus.echo {
+    border-color: #4ade80;
+}
+
+.verse-card.chorus.echo .verse-card-text {
+    color: var(--text-primary);
+}
+
+.verse-card.has-repeat {
+    display: flex;
+    flex-direction: column;
+}
+
+.verse-card.has-repeat .verse-card-text {
+    flex: 1;
+}
+
+.chorus-repeat {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    margin: 12px -16px -16px;
+    padding: 7px 16px 8px;
+    border-top: 1px solid var(--border);
+    border-radius: 0 0 var(--radius-md) var(--radius-md);
+    background: rgba(74, 222, 128, 0.05);
+    font-size: 12px;
+    color: var(--text-muted);
+    transition: background 150ms ease;
+}
+
+.chorus-repeat:hover {
+    background: rgba(74, 222, 128, 0.16);
+}
+
+.chorus-repeat-label {
+    flex-shrink: 0;
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: #4ade80;
+}
+
+.chorus-repeat-line {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.chorus-repeat.active {
+    background: #4ade80;
+    color: var(--bg-primary);
+}
+
+.chorus-repeat.active .chorus-repeat-label {
+    color: var(--bg-primary);
 }
 
 .verse-card.active .verse-card-label {

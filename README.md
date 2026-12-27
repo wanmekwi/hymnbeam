@@ -66,7 +66,7 @@ Windows installers ship with releases from **v0.1.5** onwards.
 - **Order of service** — build a collection from songs, Bible passages, logo slides and, with a message library installed, prepared quotes (a place in a message, with its highlights, added from the reader) in one ordered list, then drive the whole service through it with a single keystroke.
 - **Next-slide preview** — the operator always sees what the next advance will project, alongside what's on screen now.
 - **Pin** — keep a song, passage or message on screen while you search for and open the next song. The arrows go on stepping what is pinned; choose a verse of the new song (or **Show this song**) to put it up.
-- **Sung order** — the chorus (or refrain) is shown after every verse it is sung after, in the lyrics, the flow strip and the arrows alike.
+- **Sung order** — the lyrics follow the order sung. The chorus (or refrain) has its own card once, and each repeat is a slim strip at the foot of the verse it follows; click a strip to project that repeat.
 - **Status bar** — a quiet line along the foot of the window names what is on the projector now, gives the app's version, and offers an update when one is found.
 - **Logo / holding slide** — show the church logo (or a plain themed slide) for pre-service and transitions, separate from blanking.
 - **Remote control** — the worship leader or preacher can drive the screen from a tablet or phone on the same network: next and back, blank and logo, the order of service, and finding a song, a passage or a sermon to project. Off until turned on in Settings (see [Remote control](#remote-control)).

@@ -20,7 +20,8 @@ test('a refrain is repeated after every verse, as a chorus is', async () => {
     await app.openSong(amazingGrace.id);
     assert.deepEqual(app.state('navigationOrder'), [0, 1, 2, 1, 3, 1]);
     assert.deepEqual(app.$$('.verse-card-label').map(e => e.textContent),
-        ['Verse 1', 'Refrain', 'Verse 2', 'Refrain', 'Verse 3', 'Refrain']);
+        ['Verse 1', 'Refrain', 'Verse 2', 'Verse 3']);
+    assert.deepEqual(app.$$('.chorus-repeat-label').map(e => e.textContent), ['\u21bb Refrain', '\u21bb Refrain']);
     assert.deepEqual(app.$$('.nav-flow-btn').map(b => b.textContent), ['V1', 'C', 'V2', 'C', 'V3', 'C']);
 });
 
