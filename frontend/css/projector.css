@@ -45,7 +45,6 @@ body {
     display: none;
 }
 
-.projector.bible-mode .lyrics-text,
 .projector.message-mode .lyrics-text {
     white-space: normal;
     word-break: break-word;
@@ -55,11 +54,35 @@ body {
     line-height: 1.4;
 }
 
+/* A verse is set at the size its chapter's verses share, the largest at which
+ * they fit (see bibleVerseFontSize in projector.js), in a column nearly as
+ * wide as the screen. The projector measures verses with these same rules, so
+ * what it sizes is what is drawn. */
+.projector.bible-mode .lyrics-text {
+    white-space: normal;
+    word-break: break-word;
+    width: calc((100vw - 2 * var(--safe-area)) * 0.9);
+    max-width: none;
+    text-align: center;
+    line-height: 1.4;
+}
+
 /* The reference reads as a heading for the verse, so it is larger than a
- * song title; sized off the height like the verse text itself. */
+ * song title; sized off the height like the verse text itself. It takes its
+ * own room at the top of the screen rather than lying over it, so the verse
+ * is centred in, and fills, the space left beneath. */
 .projector.bible-mode .song-title-bar {
+    position: relative;
+    top: auto;
+    align-self: stretch;
+    flex-shrink: 0;
+    margin: calc(16px - var(--safe-area)) calc(-1 * var(--safe-area)) 0;
     font-size: clamp(20px, 4.4vh, 64px);
     color: rgba(255, 255, 255, 0.92);
+}
+
+.projector.bible-mode .lyrics-container {
+    min-height: 0;
 }
 
 .projector.bible-mode .lyrics-text em {
