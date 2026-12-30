@@ -198,11 +198,13 @@ async function loadInitialSettings() {
 }
 
 // Off-screen node for measuring verse sizes without disturbing the visible one.
+// It sits inside the projector so that the stylesheet's rules for what is on
+// screen (a Bible verse's column and line spacing) apply to it as well.
 const measureEl = document.createElement('div');
 measureEl.className = 'lyrics-text';
 measureEl.setAttribute('aria-hidden', 'true');
 measureEl.style.cssText = 'position:absolute;visibility:hidden;left:-99999px;top:0';
-document.body.appendChild(measureEl);
+elements.projector.appendChild(measureEl);
 
 
 // Convert [word] italic markers to <em>word</em>. Input must already be escaped
@@ -212,11 +214,6 @@ function bibleTextToHtml(text) {
     return text.split(/(\[[^\]]+\])/).map((part, i) =>
         i % 2 === 1 ? `<em>${esc(part.slice(1,-1))}</em>` : esc(part)
     ).join('');
-}
-
-// Strip [word] brackets to get plain text (used for font-size measurement).
-function bibleTextPlain(text) {
-    return text.replace(/\[([^\]]+)\]/g, '$1');
 }
 
 // Message text is shown as written. Its bracketed notes ("[The listeners say
@@ -377,6 +374,13 @@ function displayTextFor(original) {
 // (song change), so the outgoing slide isn't re-wrapped against the new map.
 function relayout(refreshDom = true) {
     if (!currentVerses.length) return;
+    if (currentMode === 'bible') {
+        // The chapter's size is worked out afresh for the screen as it is now.
+        bibleChapterSize = null;
+        songFontSize = bibleVerseFontSize(currentVerses[0]);
+        applySongFontSize();
+        return;
+    }
     wrapMap = new Map();
     if (currentMode === 'song' && autoBreakEnabled()) {
         for (const v of currentVerses) {
@@ -488,9 +492,12 @@ function updateDisplay(data) {
             // Bible mode: just the reference, centred — no number or key.
             setTitleBar('', title, '');
         }
-        // Songs share one size across every verse. Bible verses are sized one
-        // at a time below, as each is put on screen.
+        // Songs share one size across every verse. Bible verses are sized
+        // below, as each is put on screen, against the rest of their chapter:
+        // afresh here, since the screen or the look may have changed while
+        // something else was on it.
         currentVerses = isBible ? [] : slideVerses;
+        if (isBible) bibleChapterSize = null;
         relayout(false);
     } else if (isBible) {
         // Another verse of the same chapter: the reference moves with it.
@@ -512,12 +519,14 @@ function updateDisplay(data) {
     currentText = text;
     if (pendingSwapTimer) clearTimeout(pendingSwapTimer);
 
-    // One verse on screen, at the default size (smaller only if it wouldn't
-    // fit). Applied by the swap below, so the outgoing verse keeps its size
-    // while it fades out.
+    // One verse on screen, at the size its chapter's verses share (see
+    // bibleVerseFontSize). Applied by the swap below, so the outgoing verse
+    // keeps its size while it fades out.
     if (isBible) {
-        currentVerses = text ? [bibleTextPlain(text)] : [];
-        songFontSize = computeSongFontSize(currentVerses);
+        currentVerses = text ? [text] : [];
+        // A verse sent without its own chapter is sized on its own.
+        setBibleChapter(slideVerses.includes(text) ? slideVerses : (text ? [text] : []));
+        songFontSize = text ? bibleVerseFontSize(text) : null;
     }
 
     const trans = (currentSettings && currentSettings.transition) || {};
@@ -579,14 +588,27 @@ function updateSongMeta(title, author, musical_key, songNumber) {
 
 
 const WIDTH_FILL = 0.9;
-const BIBLE_WIDTH_VW = 0.82; // matches the CSS 82vw on .bible-mode .lyrics-text
-const BIBLE_LINE_HEIGHT = 1.4; // matches the CSS line-height on .bible-mode .lyrics-text
+const BIBLE_LINE_HEIGHT = 1.4; // matches the CSS line-height on .bible-mode and .message-mode .lyrics-text
 const BAR_GAP_PX = 24;
 const MIN_FONT_PX = 16;
-// Bible verses show at this fixed size (a share of the screen height, so the
-// projector and the scaled preview agree) rather than being blown up to fill
-// the screen; only a verse too long to fit at this size is shrunk.
-const BIBLE_DEFAULT_FONT_VH = 0.06;
+// Bible verses are set as large as fits the space under the reference, so the
+// congregation can read them from the back. A verse fills at most this share
+// of that space's height, and is never larger than this share of the screen's
+// height (so the projector and the scaled preview agree): a chapter of verses
+// of a few words would otherwise be blown up to a line as wide as the screen.
+const BIBLE_HEIGHT_FILL = 0.92;
+const BIBLE_MAX_FONT_VH = 0.16;
+// The verses of a chapter are read one after another, so they share one size:
+// the largest at which the longest of them fits. A verse far longer than the
+// rest would make the whole chapter small for its sake, so the shared size
+// never goes below this share of the size at which most of the chapter fits
+// (BIBLE_MOST_OF_CHAPTER of its verses, counting from the shortest), and the
+// few verses too long for it are each shown a little smaller instead. In the
+// King James Version that leaves about seven chapters in eight at one size
+// throughout, and no verse below about 85% of its chapter's size.
+const BIBLE_CHAPTER_SIZE_FLOOR = 0.85;
+const BIBLE_MOST_OF_CHAPTER = 0.9;
+const BIBLE_LONGEST_MEASURED = 3;   // the longest verse by letters is not always the one that needs most room
 
 function availableLyricBand() {
     const containerRect = elements.lyricsContainer.getBoundingClientRect();
@@ -597,42 +619,83 @@ function availableLyricBand() {
     return Math.max(MIN_FONT_PX * 2, bottom - top);
 }
 
+// The largest size at which a Bible verse fits, and no larger than `ceiling`
+// (px) where one is given. The verse wraps within its column (see .bible-mode
+// .lyrics-text in projector.css, which applies to the measuring node too), so
+// this is a search on the size for the largest at which its lines fit the
+// height. A search, because the number of lines changes in steps, and working
+// from the ratio of the heights goes back and forth between two of them. The
+// node is given the verse as it is drawn, its italics and weight included,
+// since a wider word can cost a whole line.
+function measureBibleFitSize(text, ceiling = Infinity) {
+    measureEl.innerHTML = bibleTextToHtml(text);
+    measureEl.style.fontWeight = elements.lyricsText.style.fontWeight;
+    // Whole words only while measuring: a word too wide for the column then
+    // sticks out of it, and that size is turned down, where on screen the word
+    // would be broken in two.
+    measureEl.style.wordBreak = 'normal';
+    measureEl.style.overflowWrap = 'normal';
+    // The space under the reference, less a margin so the verse does not
+    // crowd it or the foot of the screen.
+    const targetH = availableLyricBand() * BIBLE_HEIGHT_FILL;
+    const fits = (px) => {
+        measureEl.style.fontSize = px + 'px';
+        const rect = measureEl.getBoundingClientRect();
+        return rect.height <= targetH && measureEl.scrollWidth <= Math.ceil(rect.width);
+    };
+    let lo = MIN_FONT_PX;
+    let hi = Math.max(MIN_FONT_PX, Math.min(ceiling, window.innerHeight * BIBLE_MAX_FONT_VH));
+    if (fits(hi)) lo = hi;
+    for (let pass = 0; pass < 14 && hi - lo > 0.1; pass++) {
+        const mid = (lo + hi) / 2;
+        if (fits(mid)) lo = mid;
+        else hi = mid;
+    }
+    measureEl.style.fontWeight = '';
+    measureEl.style.wordBreak = '';
+    measureEl.style.overflowWrap = '';
+    return Math.max(MIN_FONT_PX, Math.floor(lo * 10) / 10);
+}
+
+// The chapter the verse on screen is from (its verses' texts, as the operator
+// sends them with every verse) and the size its verses share: null until it
+// is worked out, and again whenever the screen or the look changes.
+let bibleChapter = [];
+let bibleChapterSize = null;
+
+function setBibleChapter(verses) {
+    const same = verses.length === bibleChapter.length && verses.every((v, i) => v === bibleChapter[i]);
+    if (same) return;
+    bibleChapter = verses.slice();
+    bibleChapterSize = null;
+}
+
+// The size the verses of a chapter share (see BIBLE_CHAPTER_SIZE_FLOOR).
+// Verses are ranked by their length in letters, which is near enough to the
+// room they need, and only a few are measured, so a long chapter costs no
+// more than a short one.
+function measureBibleChapterSize(verses) {
+    const letters = (v) => v.replace(/[\[\]]/g, '').length;
+    const ranked = verses.filter(v => v && v.trim()).sort((a, b) => letters(a) - letters(b));
+    if (!ranked.length) return null;
+    let all = Infinity;
+    for (const v of ranked.slice(-BIBLE_LONGEST_MEASURED)) all = measureBibleFitSize(v, all);
+    const most = ranked[Math.min(ranked.length, Math.ceil(ranked.length * BIBLE_MOST_OF_CHAPTER)) - 1];
+    return Math.max(all, measureBibleFitSize(most) * BIBLE_CHAPTER_SIZE_FLOOR);
+}
+
+// The size for a verse of the chapter on screen: the chapter's, or as large
+// as fits if the verse is too long for that.
+function bibleVerseFontSize(text) {
+    if (bibleChapterSize == null) bibleChapterSize = measureBibleChapterSize(bibleChapter);
+    return measureBibleFitSize(text, bibleChapterSize == null ? Infinity : bibleChapterSize);
+}
+
 // For song verses (white-space: pre): size so the longest line fits the width
 // AND all lines fit the height band — whichever is tighter wins.
-// For Bible verses (white-space: normal, fixed width): text wraps within the
-// target width, so we binary-search on height. Binary search is necessary here
-// because multiplying by the ratio oscillates when line count changes discretely
-// (e.g. the font alternates between 6-line and 10-line wrapping for long verses).
 function measureFitSize(text) {
     measureEl.textContent = text;
     const cw = elements.lyricsContainer.clientWidth || window.innerWidth;
-
-    if (elements.projector.classList.contains('bible-mode')) {
-        const targetW = cw * BIBLE_WIDTH_VW;
-        // Use actual available band (accounts for title bar height) with a small
-        // margin so the text doesn't crowd the edges.
-        const targetH = availableLyricBand() * 0.92;
-        measureEl.style.whiteSpace = 'normal';
-        measureEl.style.width = targetW + 'px';
-        measureEl.style.lineHeight = BIBLE_LINE_HEIGHT;
-        const defaultPx = Math.max(MIN_FONT_PX, window.innerHeight * BIBLE_DEFAULT_FONT_VH);
-        let lo = MIN_FONT_PX, hi = defaultPx;
-        measureEl.style.fontSize = defaultPx + 'px';
-        if (measureEl.getBoundingClientRect().height <= targetH) lo = hi; // fits as is
-        for (let pass = 0; pass < 12 && lo < hi; pass++) {
-            const mid = (lo + hi) / 2;
-            measureEl.style.fontSize = mid + 'px';
-            const rect = measureEl.getBoundingClientRect();
-            if (!rect.height) break;
-            if (rect.height > targetH) hi = mid;
-            else lo = mid;
-        }
-        measureEl.style.whiteSpace = '';
-        measureEl.style.width = '';
-        measureEl.style.lineHeight = '';
-        return Math.max(MIN_FONT_PX, Math.floor(lo * 10) / 10);
-    }
-
     const targetW = cw * WIDTH_FILL;
     const targetH = availableLyricBand();
     let fontSize = 100;
@@ -1201,7 +1264,8 @@ if (document.fonts && document.fonts.ready) {
     document.fonts.ready.then(() => { relayout(); relayoutMessage(); });
 }
 // A font chosen later loads later still, after `ready` has long resolved: a
-// message's lines break afresh when it arrives.
+// message's lines break afresh when it arrives, and a verse sized to fill the
+// screen in the font standing in for it is sized again.
 if (document.fonts && document.fonts.addEventListener) {
-    document.fonts.addEventListener('loadingdone', () => relayoutMessage());
+    document.fonts.addEventListener('loadingdone', () => { relayout(); relayoutMessage(); });
 }
