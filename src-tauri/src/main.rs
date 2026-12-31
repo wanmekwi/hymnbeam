@@ -166,31 +166,73 @@ fn save_background_image(filename: String, data_base64: String) -> Result<String
     backgrounds::save_image(&filename, &bytes)
 }
 
-fn monitors_match(a: &tauri::Monitor, b: &tauri::Monitor) -> bool {
-    if let (Some(na), Some(nb)) = (a.name(), b.name()) {
-        if na == nb {
-            return true;
-        }
-    }
-    let pa = a.position();
-    let pb = b.position();
-    let sa = a.size();
-    let sb = b.size();
-    pa.x == pb.x && pa.y == pb.y && sa.width == sb.width && sa.height == sb.height
+/// Where a display sits on the desktop and how big it is, in the physical
+/// pixels tauri reports, with the scale that turns those into points.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct DisplayFrame {
+    x: i32,
+    y: i32,
+    width: u32,
+    height: u32,
+    scale: f64,
 }
 
-fn pick_projector_monitor<'a>(
-    monitors: &'a [tauri::Monitor],
-    operator: Option<&tauri::Monitor>,
-    primary: Option<&tauri::Monitor>,
-) -> &'a tauri::Monitor {
-    if monitors.len() == 1 {
-        return &monitors[0];
+impl DisplayFrame {
+    fn of(monitor: &tauri::Monitor) -> Self {
+        let position = monitor.position();
+        let size = monitor.size();
+        DisplayFrame {
+            x: position.x,
+            y: position.y,
+            width: size.width,
+            height: size.height,
+            scale: monitor.scale_factor(),
+        }
+    }
+
+    // Displays are told apart by where they sit, never by name. macOS names a
+    // display after its model number ("Monitor #1234"), which two screens of
+    // one model share, as do the many projectors, adapters and splitters that
+    // report none. Matching on the name made such a projector "the same
+    // display" as the operator's, and the output opened on the wrong screen.
+    // Two displays of an extended desktop cannot occupy the same place.
+    fn same_display(&self, other: &DisplayFrame) -> bool {
+        self.x == other.x
+            && self.y == other.y
+            && self.width == other.width
+            && self.height == other.height
+    }
+
+    // The display's top-left corner and size as (x, y, width, height), in the
+    // units a window is placed with.
+    //
+    // macOS lays its desktop out in points, and tauri reports each display in
+    // pixels at that display's own scale, so with `in_points` the figures are
+    // divided back. Elsewhere they are passed through as they are.
+    fn window_rect(&self, in_points: bool) -> (f64, f64, f64, f64) {
+        let scale = if in_points && self.scale > 0.0 { self.scale } else { 1.0 };
+        (
+            self.x as f64 / scale,
+            self.y as f64 / scale,
+            self.width as f64 / scale,
+            self.height as f64 / scale,
+        )
+    }
+}
+
+// The index, in `displays`, of the one the projector output belongs on.
+fn pick_projector_display(
+    displays: &[DisplayFrame],
+    operator: Option<&DisplayFrame>,
+    primary: Option<&DisplayFrame>,
+) -> usize {
+    if displays.len() <= 1 {
+        return 0;
     }
 
     // Prefer any display that is not the operator window's current monitor.
     if let Some(op) = operator {
-        if let Some(ext) = monitors.iter().find(|m| !monitors_match(m, op)) {
+        if let Some(ext) = displays.iter().position(|d| !d.same_display(op)) {
             return ext;
         }
     }
@@ -198,19 +240,53 @@ fn pick_projector_monitor<'a>(
     // If we cannot detect the operator display, send output to the non-primary
     // monitor (typical external projector / HDMI setup).
     if let Some(prim) = primary {
-        if let Some(ext) = monitors.iter().find(|m| !monitors_match(m, prim)) {
+        if let Some(ext) = displays.iter().position(|d| !d.same_display(prim)) {
             return ext;
         }
     }
 
     // Last resort: largest display.
-    monitors
-        .iter()
-        .max_by_key(|m| {
-            let s = m.size();
-            s.width * s.height
-        })
-        .unwrap_or(&monitors[0])
+    (0..displays.len())
+        .max_by_key(|&i| displays[i].width as u64 * displays[i].height as u64)
+        .unwrap_or(0)
+}
+
+// Put the projector window over the whole of `target`, and wait until the
+// system agrees it is there. True once it is.
+//
+// Fullscreen takes over whichever display the window is on at that moment, and
+// a move is not instant: macOS applies it on a later turn of the main loop. So
+// going fullscreen straight after asking for the move could capture the
+// operator's screen and leave the projector showing the desktop.
+//
+// On macOS the window is placed in points. A position in pixels is converted
+// at the scale of the display the window is on *now*, which lands it in the
+// wrong place when that display and the target differ (a Retina laptop and an
+// ordinary projector).
+async fn move_to_display(window: &tauri::WebviewWindow, target: &DisplayFrame) -> bool {
+    let in_points = cfg!(target_os = "macos");
+    let (x, y, width, height) = target.window_rect(in_points);
+    for attempt in 0..20 {
+        if attempt > 0 {
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        if in_points {
+            let _ = window.set_position(tauri::LogicalPosition::new(x, y));
+            let _ = window.set_size(tauri::LogicalSize::new(width, height));
+        } else {
+            let _ = window.set_position(tauri::PhysicalPosition::new(target.x, target.y));
+            let _ = window.set_size(tauri::PhysicalSize::new(target.width, target.height));
+        }
+        let landed = window
+            .current_monitor()
+            .ok()
+            .flatten()
+            .is_some_and(|m| DisplayFrame::of(&m).same_display(target));
+        if landed {
+            return true;
+        }
+    }
+    false
 }
 
 // Async so this runs off the main thread. Creating a second WebView2 window
@@ -230,19 +306,25 @@ async fn open_projector_window(app: tauri::AppHandle) -> Result<(), String> {
         return Err("No monitors available".to_string());
     }
 
-    let operator_monitor = app
+    let displays: Vec<DisplayFrame> = monitor_list.iter().map(DisplayFrame::of).collect();
+    let operator_display = app
         .get_webview_window("operator")
-        .and_then(|w| w.current_monitor().ok().flatten());
-    let primary_monitor = app.primary_monitor().ok().flatten();
+        .and_then(|w| w.current_monitor().ok().flatten())
+        .map(|m| DisplayFrame::of(&m));
+    let primary_display = app
+        .primary_monitor()
+        .ok()
+        .flatten()
+        .map(|m| DisplayFrame::of(&m));
 
-    let target = pick_projector_monitor(
-        &monitor_list,
-        operator_monitor.as_ref(),
-        primary_monitor.as_ref(),
-    );
-
-    let position = target.position();
-    let size = target.size();
+    let target = displays[pick_projector_display(
+        &displays,
+        operator_display.as_ref(),
+        primary_display.as_ref(),
+    )];
+    // The target display's corner and size, in the units windows are placed
+    // with (see window_rect).
+    let (x, y, width, height) = target.window_rect(cfg!(target_os = "macos"));
 
     // With only one display there is nowhere to send a separate projected
     // output: a fullscreen, borderless, always-on-top projector would land
@@ -262,10 +344,10 @@ async fn open_projector_window(app: tauri::AppHandle) -> Result<(), String> {
 
     builder = if single_monitor {
         // Windowed preview: half the screen width (capped), 16:9, centred.
-        let win_w = (size.width as f64 * 0.5).min(960.0);
+        let win_w = (width * 0.5).min(960.0);
         let win_h = win_w * 9.0 / 16.0;
-        let win_x = position.x as f64 + (size.width as f64 - win_w) / 2.0;
-        let win_y = position.y as f64 + (size.height as f64 - win_h) / 2.0;
+        let win_x = x + (width - win_w) / 2.0;
+        let win_y = y + (height - win_h) / 2.0;
         builder
             .position(win_x, win_y)
             .inner_size(win_w, win_h)
@@ -273,8 +355,8 @@ async fn open_projector_window(app: tauri::AppHandle) -> Result<(), String> {
             .decorations(true)
     } else {
         builder
-            .position(position.x as f64, position.y as f64)
-            .inner_size(size.width as f64, size.height as f64)
+            .position(x, y)
+            .inner_size(width, height)
             .decorations(false)
             .always_on_top(true)
     };
@@ -288,13 +370,14 @@ async fn open_projector_window(app: tauri::AppHandle) -> Result<(), String> {
     let _ = projector.hide_menu();
 
     if !single_monitor {
-        // Re-assert the position/size on the target display before fullscreen.
-        // The builder's position can be applied asynchronously by the macOS
-        // window server, so without this native fullscreen may capture the
-        // operator's screen instead of the target one.
-        let _ = projector.set_position(tauri::PhysicalPosition::new(position.x, position.y));
-        let _ = projector.set_size(tauri::PhysicalSize::new(size.width, size.height));
-        // Move to the target display first, then enter fullscreen on that screen.
+        // Fullscreen only once the window is on the target display, since it
+        // takes over whichever one the window is on (see move_to_display).
+        if !move_to_display(&projector, &target).await {
+            eprintln!(
+                "Projector window did not reach its display {:?} (displays: {:?}, operator on {:?})",
+                target, displays, operator_display
+            );
+        }
         let _ = projector.set_fullscreen(true);
     }
 
@@ -546,4 +629,66 @@ fn main() {
         })
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
+}
+
+#[cfg(test)]
+mod display_tests {
+    use super::*;
+
+    fn display(x: i32, y: i32, width: u32, height: u32, scale: f64) -> DisplayFrame {
+        DisplayFrame { x, y, width, height, scale }
+    }
+
+    // A Retina laptop with a 1080p projector to its right, as tauri reports
+    // them on macOS: each in pixels at its own scale.
+    fn laptop() -> DisplayFrame { display(0, 0, 3024, 1964, 2.0) }
+    fn projector() -> DisplayFrame { display(1512, 0, 1920, 1080, 1.0) }
+
+    #[test]
+    fn output_goes_to_the_display_the_operator_is_not_on() {
+        let displays = [laptop(), projector()];
+        assert_eq!(pick_projector_display(&displays, Some(&laptop()), Some(&laptop())), 1);
+        // Whichever order the system lists them in.
+        let displays = [projector(), laptop()];
+        assert_eq!(pick_projector_display(&displays, Some(&laptop()), Some(&laptop())), 0);
+        // The operator window dragged onto the projector: output to the laptop.
+        assert_eq!(pick_projector_display(&displays, Some(&projector()), Some(&laptop())), 1);
+    }
+
+    // Two screens of one model, or two that report no model, share a name on
+    // macOS. They are still two displays.
+    #[test]
+    fn displays_of_the_same_model_and_size_are_told_apart() {
+        let left = display(0, 0, 1920, 1080, 1.0);
+        let right = display(1920, 0, 1920, 1080, 1.0);
+        assert!(!left.same_display(&right));
+        assert_eq!(pick_projector_display(&[left, right], Some(&left), Some(&left)), 1);
+        assert_eq!(pick_projector_display(&[left, right], Some(&right), Some(&left)), 0);
+    }
+
+    #[test]
+    fn without_an_operator_display_output_goes_off_the_primary() {
+        let displays = [laptop(), projector()];
+        assert_eq!(pick_projector_display(&displays, None, Some(&laptop())), 1);
+    }
+
+    #[test]
+    fn a_single_display_is_the_only_choice() {
+        assert_eq!(pick_projector_display(&[laptop()], Some(&laptop()), Some(&laptop())), 0);
+    }
+
+    #[test]
+    fn a_window_is_placed_in_points_on_macos() {
+        // The projector sits 1512 points across, at the laptop's right edge.
+        assert_eq!(projector().window_rect(true), (1512.0, 0.0, 1920.0, 1080.0));
+        assert_eq!(laptop().window_rect(true), (0.0, 0.0, 1512.0, 982.0));
+        // A HiDPI projector to the left of the laptop.
+        let left = display(-3840, 0, 3840, 2160, 2.0);
+        assert_eq!(left.window_rect(true), (-1920.0, 0.0, 1920.0, 1080.0));
+    }
+
+    #[test]
+    fn elsewhere_a_window_is_placed_with_the_figures_as_reported() {
+        assert_eq!(laptop().window_rect(false), (0.0, 0.0, 3024.0, 1964.0));
+    }
 }
